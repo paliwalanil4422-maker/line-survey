@@ -1,0 +1,942 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Line Survey">
+<meta name="theme-color" content="#ffe600">
+<title>Line Survey</title>
+<meta name="claude:search" content="A phone survey tool for transmission line routes. It averages many GPS readings into one point and records angle points, towers and crossings with village and khasra details, plus geo-tagged photos and videos. It works out spans, chainage, bearings and deflection angles, draws the route and a terrain elevation profile, guides you back to a point, and exports KML, CSV and GeoJSON.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#1a1a19);--ink:light-dark(#111,#f2f2ee);--mute:light-dark(#5b5b57,#a9a9a3);--con:light-dark(#d8d8d4,#2c2c2a);--line:light-dark(#111,#f2f2ee);--y:#ffe600;--bad:light-dark(#c0261b,#ff7a6b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Hanken Grotesk",system-ui,-apple-system,sans-serif;overflow-x:clip;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+h1,h2{font-weight:500;line-height:1.05;margin:0}h2{font-size:22px;margin-bottom:12px}
+section{padding:22px 16px;border-top:1px solid var(--con);max-width:900px;margin:0 auto}
+button,select,input,textarea{font:inherit;font-size:16px;color:inherit}
+button{min-height:44px;padding:0 16px;border:1.5px solid var(--line);background:transparent;border-radius:10px;font-weight:500;cursor:pointer}
+button.pri{background:var(--y);color:#111;border-color:#111}button:disabled{opacity:.4}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--y);outline-offset:2px}
+input,select,textarea{width:100%;min-height:44px;padding:8px 10px;border:1px solid var(--mute);border-radius:8px;background:var(--bg)}
+label{display:block;font-size:13px;color:var(--mute);margin-bottom:4px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.small{font-size:13px;color:var(--mute)}
+pre,.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--con)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<style>
+#top{background:var(--y);color:#111;padding:18px 16px 22px}
+#top .in{max-width:900px;margin:0 auto}
+#top h1{font-size:34px}
+#proj{background:transparent;border:0;border-bottom:1.5px solid #111;border-radius:0;padding:4px 0;font-weight:500;color:#111;min-height:40px}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:500;padding:4px 10px;border-radius:99px;background:#111;color:var(--y)}
+.dot{width:8px;height:8px;border-radius:50%;background:#888}
+.on .dot{background:var(--y)}
+#live{margin-top:16px}
+#acc{font-size:56px;font-weight:700;line-height:1}
+#acc small{font-size:20px;font-weight:500}
+.q{height:8px;background:rgba(0,0,0,.15);border-radius:4px;margin:8px 0 12px;overflow:hidden}
+.q i{display:block;height:100%;background:#111;width:0}
+.coords{font-variant-numeric:tabular-nums;font-size:17px}
+.coords b{font-weight:500}
+#gpsBtn{background:#111;color:var(--y);border-color:#111}
+#top button{border-color:#111;color:#111}
+#top #gpsBtn{color:var(--y)}
+</style>
+<header id="top"><div class="in">
+  <div class="row" style="justify-content:space-between">
+    <h1>Line Survey</h1>
+    <span class="pill" id="pill"><span class="dot"></span><span id="pillT">GPS off</span></span>
+  </div>
+  <label for="proj" style="color:#111;margin-top:10px">Project / line name</label>
+  <input id="proj" value="132 kV Line Route">
+  <div id="live">
+    <div id="acc">—<small> m</small></div>
+    <div class="q"><i id="qbar"></i></div>
+    <div class="coords">
+      <div><b>Lat</b> <span id="lat">—</span> &nbsp; <b>Lon</b> <span id="lon">—</span></div>
+      <div><b>UTM</b> <span id="utm">—</span></div>
+      <div><b>Alt</b> <span id="alt">—</span> &nbsp; <span id="qtxt" class="small" style="color:#333"></span></div>
+      <div class="small" style="color:#333" id="kfTxt"></div>
+      <div id="xtk" style="font-weight:500"></div>
+    </div>
+    <div class="row" style="margin-top:14px">
+      <button id="gpsBtn">Start GPS</button>
+    </div>
+    <p id="gpsErr" class="small" style="color:#7a0d06;margin:8px 0 0"></p>
+  </div>
+</div></header>
+
+<style>
+.seg{display:flex;border:1.5px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{border:0;border-radius:0;flex:1;padding:0 6px;min-width:0}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+#prog{height:10px;background:var(--con);border-radius:5px;overflow:hidden;margin:12px 0}
+#prog i{display:block;height:100%;width:0;background:var(--y);border-right:2px solid #111}
+#res{font-variant-numeric:tabular-nums}
+.big{font-size:32px;font-weight:700}
+</style>
+<section id="trk">
+  <h2>Auto route track</h2>
+  <label>Record a coordinate every</label>
+  <div class="seg" id="tint"></div>
+  <div class="row" style="margin-top:12px"><button class="pri" id="trkBtn">Start auto track</button><button id="trkClr">Clear track</button></div>
+  <p class="small" id="trkMsg">Route par chalte ya gaadi mein jaate hue har kuch meter par coordinate apne aap save hoga (±20 m se kharab reading skip). Screen on rakhein — iPhone background mein GPS band kar deta hai.</p>
+</section>
+
+<section id="cap">
+  <h2>Capture point</h2>
+  <label>Averaging time</label>
+  <div class="seg" id="dur"></div>
+  <label style="margin-top:10px">Reject readings worse than</label>
+  <div class="seg" id="flt"></div>
+  <div id="prog"><i id="progi"></i></div>
+  <div class="row">
+    <button class="pri" id="capBtn">Start averaging</button>
+    <button id="stopBtn" disabled>Stop early</button>
+    <button id="quickBtn">Use live fix</button>
+  </div>
+  <div id="res" style="margin-top:12px"><span class="small">Har point par phone ko khule aasman mein, sir se upar, seedha pakad kar rakhein.</span></div>
+
+  <div class="g2" style="margin-top:16px">
+    <div><label for="ptype">Point type</label>
+      <select id="ptype"><option>AP</option><option>Tower</option><option>GSS / Gantry</option><option>Crossing</option><option>Other</option></select></div>
+    <div><label for="pname">Name</label><input id="pname" placeholder="Auto"></div>
+    <div><label for="village">Village</label><input id="village"></div>
+    <div><label for="khasra">Khasra no.</label><input id="khasra" inputmode="text"></div>
+  </div>
+  <label for="rem" style="margin-top:10px">Remarks (crossing, obstacle, land use)</label>
+  <input id="rem" placeholder="e.g. NH crossing, 33 kV line, canal">
+  <div class="row" style="margin-top:12px">
+    <button class="pri" id="saveBtn" disabled>Save point</button>
+    <button id="cancelEdit" hidden>Cancel edit</button>
+    <span class="small" id="saveMsg"></span>
+  </div>
+</section>
+
+<style>
+.cgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px;margin-top:12px}
+.cgrid button{min-height:52px;text-align:left;border-color:#e03a2f}
+</style>
+<section id="crs">
+  <h2>Crossings &amp; obstacles</h2>
+  <p class="small">Crossing ke upar/beech mein khade hokar type par tap karein — turant alag list mein save hoga, chainage aur route se offset apne aap nikalega.</p>
+  <div class="g2">
+    <div><label for="cName">Detail / name</label><input id="cName" placeholder="e.g. NH-62, 33 kV feeder"></div>
+    <div><label for="cH">Height (m): wire / building / tree</label><input id="cH" inputmode="decimal" placeholder="optional"></div>
+  </div>
+  <label for="cRem" style="margin-top:10px">Remarks</label><input id="cRem">
+  <label style="display:flex;gap:10px;align-items:center;margin-top:10px;font-size:15px;color:var(--ink)"><input type="checkbox" id="cAvg" style="width:22px;min-height:22px;flex:none"> 10 second average (zyada accurate)</label>
+  <div class="cgrid" id="cgrid"></div>
+  <p class="small" id="cMsg"></p>
+  <div class="scroll"><table class="stack"><thead><tr><th>Crossing</th><th>Chainage</th><th>Offset</th><th>Angle</th><th>Ground RL</th><th>Height</th><th></th></tr></thead><tbody id="ctb"></tbody></table></div>
+</section>
+
+<style>
+.mgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:8px;margin-top:12px}
+.mgrid button{padding:0;border:0;position:relative;aspect-ratio:1;overflow:hidden;border-radius:8px;background:var(--con)}
+.mgrid img,.mgrid video{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
+.mgrid span{position:absolute;left:4px;bottom:4px;font-size:11px;background:#111;color:var(--y);padding:1px 5px;border-radius:4px}
+label.filebtn{position:relative;overflow:hidden;display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border:1.5px solid var(--line);border-radius:10px;font-weight:500;font-size:16px;color:var(--ink);margin:0;cursor:pointer}
+label.filebtn.pri{background:var(--y);color:#111;border-color:#111}
+label.filebtn input{position:absolute;inset:0;opacity:0;min-height:0;cursor:pointer}
+#viewer{position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:10;overflow:auto;padding:max(16px,env(safe-area-inset-top)) 12px 16px}
+#viewer .vin{max-width:800px;margin:0 auto;background:var(--bg);border-radius:12px;padding:12px}
+#vmedia img,#vmedia video{width:100%;max-height:60vh;object-fit:contain;background:#000;border-radius:8px;display:block}
+#vinfo{margin:10px 0;font-variant-numeric:tabular-nums}
+</style>
+<section id="media">
+  <h2>Geo-tagged photos &amp; videos</h2>
+  <div class="g2">
+    <div><label for="mpt">Attach to point</label><select id="mpt"></select></div>
+    <div><label for="mnote">Note</label><input id="mnote" placeholder="e.g. view towards AP4"></div>
+  </div>
+  <div class="row" style="margin-top:12px">
+    <label class="filebtn pri">Take photo<input type="file" id="inPhoto" accept="image/*" capture="environment"></label>
+    <label class="filebtn">Record video<input type="file" id="inVideo" accept="video/*" capture="environment"></label>
+    <label class="filebtn">From gallery<input type="file" id="inGal" accept="image/*,video/*" multiple></label>
+  </div>
+  <p class="small" id="mMsg">Har photo/video ke saath us waqt ki GPS location, accuracy, altitude aur compass direction save hoti hai. Photo full camera quality mein rehti hai; "stamped" copy par coordinates likhe aate hain.</p>
+  <div class="mgrid" id="mgrid"></div>
+  <div class="row" style="margin-top:12px"><button id="shareAll">Share all stamped photos</button><span class="small" id="mCount"></span></div>
+  <div id="viewer" hidden role="dialog" aria-modal="true" aria-label="Media details"><div class="vin">
+    <div id="vmedia"></div><div id="vinfo"></div>
+    <div class="row"><button class="pri" id="vStamp">Share stamped photo</button><button id="vOrig">Share original</button><button id="vDel">Delete</button><button id="vClose">Close</button></div>
+  </div></div>
+</section>
+
+<style>
+#map{width:100%;height:300px;display:block;background:var(--con);border-radius:12px}
+.tot{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:14px 0}
+.tot div{border-top:3px solid var(--ink);padding-top:6px}
+.tot b{display:block;font-size:24px;font-weight:700;font-variant-numeric:tabular-nums}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--con);vertical-align:top}
+th{font-size:13px;font-weight:500;color:var(--mute)}
+td .row button{min-height:36px;padding:0 10px;font-size:14px}
+.tag{font-size:12px;padding:1px 6px;border-radius:4px;background:var(--con)}
+.tag.AP{background:var(--y);color:#111}
+</style>
+<section id="route">
+  <h2>Route</h2>
+  <svg id="map" role="img" aria-label="Route sketch"></svg>
+  <div class="tot">
+    <div><span class="small">Total length</span><b id="tLen">0 m</b></div>
+    <div><span class="small">Points</span><b id="tPts">0</b></div>
+    <div><span class="small">Angle points</span><b id="tAp">0</b></div>
+  </div>
+  <div class="scroll"><table class="stack" id="tbl">
+    <thead><tr><th>Name</th><th>Span</th><th>Chainage</th><th>Bearing</th><th>Deflection</th><th>±</th><th>Elevation</th><th></th></tr></thead>
+    <tbody id="tb"></tbody>
+  </table></div>
+  <p class="small" id="empty">Abhi koi point save nahi hua. Upar se pehla point capture karein.</p>
+
+  <h2 style="margin-top:26px">Terrain &amp; elevation profile</h2>
+  <p class="small">Ground level satellite DEM (Copernicus, ~90 m grid) se, route par har kuch meter par. Neele dots = phone GPS altitude. Internet chahiye.</p>
+  <div class="row"><button class="pri" id="demBtn">Get terrain profile</button><button id="profCsv" disabled>Profile CSV</button><span class="small" id="demMsg"></span></div>
+  <svg id="prof" role="img" aria-label="Elevation profile" style="width:100%;height:220px;display:block;margin-top:12px;background:var(--con);border-radius:12px"></svg>
+  <div class="tot" id="pstat"></div>
+</section>
+
+<style>
+#arrowWrap{display:flex;gap:16px;align-items:center;margin-top:12px}
+#arrow{width:110px;height:110px;flex:none;border-radius:50%;background:var(--con);display:grid;place-items:center}
+#arrow svg{width:70px;height:70px;transition:transform .2s}
+#navD{font-size:40px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
+</style>
+<section id="nav">
+  <h2>Go to point (stakeout)</h2>
+  <label for="tgt">Target</label>
+  <select id="tgt"><option value="">— choose a saved point —</option></select>
+  <div id="arrowWrap">
+    <div id="arrow"><svg viewBox="0 0 70 70"><path d="M35 4 L54 60 L35 48 L16 60 Z" fill="currentColor"/></svg></div>
+    <div><div id="navD">—</div><div id="navB" class="small">GPS on karein aur target chunein</div></div>
+  </div>
+  <div class="row" style="margin-top:12px"><button id="compBtn">Enable compass</button><span class="small" id="compTxt"></span></div>
+</section>
+
+<section id="data">
+  <h2>Export &amp; import</h2>
+  <button class="pri" id="pkgBtn" style="width:100%;min-height:58px;font-size:17px">Full survey package (ZIP): KMZ + PLS-CADD + CAD DXF + Excel</button>
+  <label style="display:flex;gap:10px;align-items:center;margin-top:10px;font-size:15px;color:var(--ink)"><input type="checkbox" id="pkgPh" checked style="width:22px;min-height:22px;flex:none"> Stamped photos bhi ZIP mein daalein</label>
+  <p class="small" id="pkgMsg">Export par terrain elevation apne aap fetch hota hai (internet ho to). Saath mein PLS-CADD XYZ, station-offset file, alignment PI, plan &amp; profile DXF, KMZ aur sab tables.</p>
+  <div class="row">
+    <button id="kmzBtn">KMZ</button>
+    <button data-ex="kml">KML</button>
+    <button data-ex="csv">CSV (Excel)</button>
+    <button data-ex="geojson">GeoJSON</button>
+    <button id="copyCsv">Copy CSV</button>
+    <button id="bkBtn">Backup (JSON)</button>
+    <label class="filebtn">Restore backup<input type="file" id="bkIn" accept=".json,application/json"></label>
+  </div>
+  <p class="small" id="exMsg"></p>
+  <h2 style="margin-top:22px">Planned route (KMZ / KML)</h2>
+  <div class="row">
+    <label class="filebtn pri">Open KMZ / KML<input type="file" id="kmzIn" accept=".kmz,.kml,application/vnd.google-earth.kmz,application/vnd.google-earth.kml+xml,application/zip,application/xml,text/xml"></label>
+    <button id="planCopy" disabled>Copy plan points to survey</button>
+    <button id="planClr" disabled>Remove plan</button>
+  </div>
+  <p class="small" id="kmzMsg">Google Earth / client ki KMZ kholein: route dashed line mein dikhega, plan ke AP stakeout target banenge, aur upar live "offset from plan" (Left/Right) aur chainage dikhega.</p>
+  <label for="imp" style="margin-top:14px">Paste planned points (one per line: name, lat, lon — or lat, lon)</label>
+  <textarea id="imp" rows="4" placeholder="AP1, 27.13125, 72.36210&#10;AP2, 27.14410, 72.37355"></textarea>
+  <div class="row" style="margin-top:8px"><button id="impBtn">Add pasted points</button><button id="clrBtn">Clear all points</button><span class="small" id="impMsg"></span></div>
+  <p class="small" style="margin-top:18px">Phone GPS se aam taur par 2–5 m accuracy milti hai; averaging se point stable hota hai, par cm-level ke liye external RTK receiver hi chahiye. Data sirf isi phone ke browser mein save hota hai — kaam ke baad KML/CSV export zaroor karein.</p>
+</section>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const KEY='lineSurvey.v1';
+let S={proj:'132 kV Line Route',pts:[]};
+try{const j=JSON.parse(localStorage.getItem(KEY)||'null');if(j&&Array.isArray(j.pts))S=j}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+S.cross=S.cross||[];S.track=S.track||[];
+$('proj').value=S.proj;
+$('proj').addEventListener('input',e=>{S.proj=e.target.value;save()});
+
+/* ---------- geodesy ---------- */
+const R=Math.PI/180;
+function vin(l1,o1,l2,o2){
+  const a=6378137,f=1/298.257223563,b=a*(1-f);
+  const L=(o2-o1)*R,U1=Math.atan((1-f)*Math.tan(l1*R)),U2=Math.atan((1-f)*Math.tan(l2*R));
+  const sU1=Math.sin(U1),cU1=Math.cos(U1),sU2=Math.sin(U2),cU2=Math.cos(U2);
+  let lam=L,lp,it=0,sl,cl,ss,cs,sig,sa,c2a,c2m,C;
+  do{sl=Math.sin(lam);cl=Math.cos(lam);
+    ss=Math.sqrt((cU2*sl)**2+(cU1*sU2-sU1*cU2*cl)**2);if(ss===0)return{d:0,b:0};
+    cs=sU1*sU2+cU1*cU2*cl;sig=Math.atan2(ss,cs);sa=cU1*cU2*sl/ss;c2a=1-sa*sa;
+    c2m=c2a?cs-2*sU1*sU2/c2a:0;C=f/16*c2a*(4+f*(4-3*c2a));lp=lam;
+    lam=L+(1-C)*f*sa*(sig+C*ss*(c2m+C*cs*(2*c2m*c2m-1)));
+  }while(Math.abs(lam-lp)>1e-12&&++it<200);
+  const u2=c2a*(a*a-b*b)/(b*b);
+  const A=1+u2/16384*(4096+u2*(u2*(320-175*u2)-768));
+  const B=u2/1024*(256+u2*(u2*(74-47*u2)-128));
+  const ds=B*ss*(c2m+B/4*(cs*(2*c2m*c2m-1)-B/6*c2m*(4*ss*ss-3)*(4*c2m*c2m-3)));
+  const br=Math.atan2(cU2*sl,cU1*sU2-sU1*cU2*cl)/R;
+  return{d:b*A*(sig-ds),b:(br+360)%360};
+}
+function utm(lat,lon,zf){
+  const z=zf||Math.floor((lon+180)/6)+1,a=6378137,f=1/298.257223563,k0=0.9996,e2=f*(2-f),ep2=e2/(1-e2);
+  const lo0=((z-1)*6-177)*R,p=lat*R,l=lon*R,sp=Math.sin(p),cp=Math.cos(p),tp=Math.tan(p);
+  const N=a/Math.sqrt(1-e2*sp*sp),T=tp*tp,Cc=ep2*cp*cp,A=cp*(l-lo0);
+  const M=a*((1-e2/4-3*e2*e2/64-5*e2**3/256)*p-(3*e2/8+3*e2*e2/32+45*e2**3/1024)*Math.sin(2*p)+(15*e2*e2/256+45*e2**3/1024)*Math.sin(4*p)-(35*e2**3/3072)*Math.sin(6*p));
+  const E=k0*N*(A+(1-T+Cc)*A**3/6+(5-18*T+T*T+72*Cc-58*ep2)*A**5/120)+500000;
+  let Nn=k0*(M+N*tp*(A*A/2+(5-T+9*Cc+4*Cc*Cc)*A**4/24+(61-58*T+T*T+600*Cc-330*ep2)*A**6/720));
+  if(lat<0)Nn+=1e7;
+  return{z:z+(lat>=0?'N':'S'),E,N:Nn};
+}
+const utmTxt=(la,lo)=>{const u=utm(la,lo);return u.z+' '+u.E.toFixed(2)+' E  '+u.N.toFixed(2)+' N'};
+function dms(x){x=Math.abs(x);let d=Math.floor(x),m=Math.floor((x-d)*60),s=Math.round(((x-d)*60-m)*60);
+  if(s===60){s=0;m++}if(m===60){m=0;d++}return d+'°'+String(m).padStart(2,'0')+"'"+String(s).padStart(2,'0')+'"'}
+const fm=m=>m>=1000?(m/1000).toFixed(3)+' km':m.toFixed(1)+' m';
+
+/* ---------- live GPS ---------- */
+let fix=null,watch=null;
+function quality(a){if(a<=3)return['Excellent',100];if(a<=5)return['Good',75];if(a<=10)return['Fair',45];return['Poor',15]}
+function onFix(p){
+  const c=p.coords;fix={lat:c.latitude,lon:c.longitude,acc:c.accuracy,alt:c.altitude,altAcc:c.altitudeAccuracy,t:p.timestamp,spd:c.speed};
+  kalman(fix);
+  $('acc').innerHTML='±'+c.accuracy.toFixed(1)+'<small> m</small>';
+  const q=quality(c.accuracy);$('qbar').style.width=q[1]+'%';$('qtxt').textContent=q[0];
+  $('lat').textContent=c.latitude.toFixed(7);$('lon').textContent=c.longitude.toFixed(7);
+  $('utm').textContent=utmTxt(c.latitude,c.longitude);
+  $('alt').textContent=c.altitude==null?'n/a':c.altitude.toFixed(1)+' m'+(c.altitudeAccuracy?' (±'+c.altitudeAccuracy.toFixed(0)+')':'');
+  $('pill').classList.add('on');$('pillT').textContent='GPS live';$('gpsErr').textContent='';
+  $('kfTxt').textContent=kf?'Kalman-filtered ±'+Math.sqrt(kf.P).toFixed(1)+' m':'';
+  if(cap)addSample(fix);if(cap2&&fix.acc<=50)cap2.s.push(fix);if(trk)trackTick();
+  updNav();updXtk();
+}
+/* Live Kalman filter (position-only, adaptive process noise from speed):
+   smooths jitter when standing still, follows you when walking. */
+let kf=null;
+function kalman(f){
+  if(!kf||f.t-kf.t>30000){kf={lat:f.lat,lon:f.lon,P:f.acc*f.acc,t:f.t};return}
+  const dt=Math.max((f.t-kf.t)/1000,0.1),v=f.spd!=null&&!isNaN(f.spd)?f.spd:0.5;
+  kf.P+=Math.max(0.05,v*v)*dt;
+  const K=kf.P/(kf.P+f.acc*f.acc);
+  kf.lat+=K*(f.lat-kf.lat);kf.lon+=K*(f.lon-kf.lon);kf.P*=(1-K);kf.t=f.t;
+}
+function onErr(e){
+  const m={1:'Location permission denied. iPhone: Settings → Privacy & Security → Location Services → Safari Websites → "While Using" aur Precise Location ON karein.',2:'GPS signal nahi mil raha. Khule aasman mein jaakar dobara try karein.',3:'GPS timeout — thoda ruk kar phir try karein.'};
+  $('gpsErr').textContent=(m[e.code]||e.message)+(location.protocol==='https:'?'':' (Ye page https:// link se kholein, warna browser GPS nahi deta.)');
+}
+$('gpsBtn').addEventListener('click',()=>{
+  if(!('geolocation' in navigator)){$('gpsErr').textContent='Is browser mein GPS available nahi hai.';return}
+  if(watch!==null){navigator.geolocation.clearWatch(watch);watch=null;$('gpsBtn').textContent='Start GPS';$('pill').classList.remove('on');$('pillT').textContent='GPS off';return}
+  watch=navigator.geolocation.watchPosition(onFix,onErr,{enableHighAccuracy:true,maximumAge:0,timeout:30000});
+  $('gpsBtn').textContent='Stop GPS';$('pillT').textContent='Searching…';
+});
+
+/* ---------- averaging capture ---------- */
+const DUR=[15,30,60,120],FLT=[5,10,20,50];
+let dur=30,flt=10,cap=null,result=null,editId=null;
+function seg(el,arr,val,unit,set){el.innerHTML=arr.map(v=>`<button aria-pressed="${v===val}" data-v="${v}">${v} ${unit}</button>`).join('');
+  el.onclick=e=>{const b=e.target.closest('button');if(!b)return;set(+b.dataset.v);[...el.children].forEach(c=>c.setAttribute('aria-pressed',c===b))}}
+seg($('dur'),DUR,dur,'s',v=>dur=v);seg($('flt'),FLT,flt,'m',v=>flt=v);
+
+function addSample(f){if(f.acc<=flt)cap.s.push(f);else cap.rej++}
+/* Robust point estimate:
+   1) drop first readings while the receiver settles
+   2) Weiszfeld geometric median (resists multipath jumps)
+   3) reject outliers beyond 3σ (σ from median radial error, Rayleigh model)
+   4) inverse-variance (1/acc²) weighted mean of inliers
+   5) honest error: max(scatter, mean acc / √effective-independent-samples) */
+const med=a=>{const b=[...a].sort((x,y)=>x-y),m=b.length>>1;return b.length%2?b[m]:(b[m-1]+b[m])/2};
+function compute(s0){
+  const s=s0.length>8?s0.slice(3):s0;
+  const la0=s[0].lat,lo0=s[0].lon,k=Math.cos(la0*R)*6371000*R,kk=6371000*R;
+  const q=s.map(p=>({x:(p.lon-lo0)*k,y:(p.lat-la0)*kk,w:1/(p.acc*p.acc),p}));
+  let gx=q.reduce((a,o)=>a+o.w*o.x,0)/q.reduce((a,o)=>a+o.w,0),gy=q.reduce((a,o)=>a+o.w*o.y,0)/q.reduce((a,o)=>a+o.w,0);
+  for(let it=0;it<50;it++){let nx=0,ny=0,d=0;for(const o of q){const r=Math.max(Math.hypot(o.x-gx,o.y-gy),1e-3),w=o.w/r;nx+=w*o.x;ny+=w*o.y;d+=w}
+    const ox=gx,oy=gy;gx=nx/d;gy=ny/d;if(Math.hypot(gx-ox,gy-oy)<1e-4)break}
+  const rr=q.map(o=>Math.hypot(o.x-gx,o.y-gy)),sig=med(rr)/1.1774,lim=Math.max(3*sig,0.5);
+  const inl=q.filter((o,i)=>rr[i]<=lim),out=q.length-inl.length;
+  let W=0,x=0,y=0,h=0,hw=0;
+  for(const o of inl){W+=o.w;x+=o.w*o.x;y+=o.w*o.y;if(o.p.alt!=null){const wa=1/((o.p.altAcc||o.p.acc*1.5)**2);h+=wa*o.p.alt;hw+=wa}}
+  x/=W;y/=W;
+  let v=0;for(const o of inl)v+=o.w*((o.x-x)**2+(o.y-y)**2);
+  const spread=Math.sqrt(v/W),meanAcc=Math.sqrt(inl.reduce((a,o)=>a+o.p.acc**2,0)/inl.length);
+  const nEff=Math.max(1,Math.min(inl.length,(s0[s0.length-1].t-s0[0].t)/1000/5+1)); // GNSS errors correlate ~5 s
+  const est=Math.max(spread/Math.sqrt(nEff),meanAcc/Math.sqrt(nEff),0.3);
+  return{lat:la0+y/kk,lon:lo0+x/k,alt:hw?h/hw:null,acc:est,spread,best:Math.min(...inl.map(o=>o.p.acc)),n:inl.length,out};
+}
+function finish(){
+  clearInterval(cap.tm);const c=cap;cap=null;
+  $('capBtn').disabled=false;$('stopBtn').disabled=true;
+  if(!c.s.length){$('res').innerHTML='<span style="color:var(--bad)">Koi reading filter pass nahi hui ('+c.rej+' rejected). Filter badhaayein ya khule mein jaayein.</span>';return}
+  result=compute(c.s);showRes(c.rej);
+}
+function showRes(rej){
+  const r=result;
+  $('res').innerHTML=`<div class="big">±${r.acc.toFixed(2)} m</div>
+   <div>${r.lat.toFixed(8)}, ${r.lon.toFixed(8)}</div><div>${utmTxt(r.lat,r.lon)}</div>
+   <div class="small">${r.n} readings used${rej?', '+rej+' over limit':''}${r.out?', '+r.out+' outliers removed':''} · spread ${r.spread.toFixed(2)} m · best single ±${r.best.toFixed(1)} m${r.alt!=null?' · alt '+r.alt.toFixed(1)+' m':''}</div>`;
+  $('saveBtn').disabled=false;
+}
+$('capBtn').addEventListener('click',()=>{
+  if(watch===null){$('gpsBtn').click()}
+  cap={s:[],rej:0,t0:Date.now()};result=null;$('saveBtn').disabled=true;
+  $('capBtn').disabled=true;$('stopBtn').disabled=false;
+  cap.tm=setInterval(()=>{const e=(Date.now()-cap.t0)/1000;$('progi').style.width=Math.min(100,e/dur*100)+'%';
+    $('res').innerHTML=`<span class="small">Averaging… ${Math.floor(e)}/${dur} s · ${cap.s.length} good, ${cap.rej} rejected — phone hilaayein nahi</span>`;
+    if(e>=dur)finish()},250);
+});
+$('stopBtn').addEventListener('click',()=>{if(cap)finish()});
+$('quickBtn').addEventListener('click',()=>{if(!fix){$('res').innerHTML='<span class="small">Pehle GPS start karein.</span>';return}
+  result={lat:kf?kf.lat:fix.lat,lon:kf?kf.lon:fix.lon,alt:fix.alt,acc:kf?Math.max(Math.sqrt(kf.P),0.5):fix.acc,spread:0,best:fix.acc,n:1,out:0};showRes(0)});
+
+function autoName(t){const pre={'AP':'AP','Tower':'T','GSS / Gantry':'GSS','Crossing':'X','Other':'P'}[t];
+  let n=1;const re=new RegExp('^'+pre+'(\\d+)$');for(const p of S.pts){const m=re.exec(p.name);if(m)n=Math.max(n,+m[1]+1)}return pre+n}
+$('saveBtn').addEventListener('click',()=>{
+  const type=$('ptype').value,f={name:$('pname').value.trim()||autoName(type),type,village:$('village').value.trim(),khasra:$('khasra').value.trim(),rem:$('rem').value.trim()};
+  if(editId){const p=S.pts.find(q=>q.id===editId);Object.assign(p,f);if(result)Object.assign(p,{lat:result.lat,lon:result.lon,alt:result.alt,acc:result.acc,n:result.n,t:new Date().toLocaleString()});editId=null;$('cancelEdit').hidden=true}
+  else{if(!result)return;S.pts.push({id:Date.now().toString(36),...f,lat:result.lat,lon:result.lon,alt:result.alt,acc:result.acc,n:result.n,t:new Date().toLocaleString()})}
+  save();$('saveMsg').textContent=f.name+' saved';result=null;$('saveBtn').disabled=true;$('pname').value='';$('khasra').value='';$('rem').value='';$('progi').style.width='0';
+  render();setTimeout(()=>$('saveMsg').textContent='',2500);
+});
+$('cancelEdit').addEventListener('click',()=>{editId=null;$('cancelEdit').hidden=true;$('saveBtn').disabled=!result;$('saveBtn').textContent='Save point'});
+
+/* ---------- route ---------- */
+function calc(){
+  const P=S.pts,out=[];let ch=0;
+  P.forEach((p,i)=>{const o={p,span:null,ch:0,brg:null,def:null};
+    if(i>0){const v=vin(P[i-1].lat,P[i-1].lon,p.lat,p.lon);o.span=v.d;ch+=v.d;o.brgIn=v.b}
+    o.ch=ch;
+    if(i<P.length-1){o.brg=vin(p.lat,p.lon,P[i+1].lat,P[i+1].lon).b}
+    if(i>0&&i<P.length-1){let d=o.brg-o.brgIn;d=((d+540)%360)-180;o.def=d}
+    out.push(o)});
+  return{rows:out,total:ch};
+}
+function render(){
+  const {rows,total}=calc();
+  $('tLen').textContent=fm(total);$('tPts').textContent=S.pts.length;$('tAp').textContent=S.pts.filter(p=>p.type==='AP').length;
+  $('empty').hidden=!!S.pts.length;
+  $('tb').innerHTML=rows.map((o,i)=>{const p=o.p;return `<tr>
+    <td><b>${esc(p.name)}</b> <span class="tag ${p.type==='AP'?'AP':''}">${esc(p.type)}</span><div class="small">${esc([p.village,p.khasra&&'Kh. '+p.khasra,p.rem].filter(Boolean).join(' · '))}</div></td>
+    <td>${o.span==null?'':fm(o.span)}</td><td>${fm(o.ch)}</td>
+    <td>${o.brg==null?'':dms(o.brg)}</td>
+    <td>${o.def==null?'':dms(o.def)+' '+(o.def>=0?'RT':'LT')}</td>
+    <td>${p.acc!=null?'±'+(+p.acc).toFixed(1)+' m':''}</td>
+    <td>${[p.dem!=null?(+p.dem).toFixed(0)+' m DEM':'',p.alt!=null?(+p.alt).toFixed(1)+' m GPS':''].filter(Boolean).join(' · ')}</td>
+    <td><div class="row"><button data-a="up" data-i="${i}" aria-label="Move up">↑</button><button data-a="dn" data-i="${i}" aria-label="Move down">↓</button><button data-a="ed" data-i="${i}">Edit</button><button data-a="go" data-i="${i}">Go</button><button data-a="del" data-i="${i}" aria-label="Delete">✕</button></div></td></tr>`}).join('');
+  const t=$('tgt'),cur=t.value;
+  t.innerHTML='<option value="">— choose a point —</option><optgroup label="Surveyed">'+S.pts.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')+'</optgroup>'+
+    (S.plan?'<optgroup label="Plan (KMZ)">'+S.plan.pts.map(p=>`<option value="${esc(p.id)}">${esc(p.name)} (plan)</option>`).join('')+'</optgroup>':'')+(S.cross.length?'<optgroup label="Crossings">'+S.cross.map(c=>`<option value="${esc(c.id)}">${esc(c.type+(c.name?' '+c.name:''))}</option>`).join('')+'</optgroup>':'');t.value=cur;
+  $('planCopy').disabled=$('planClr').disabled=!S.plan;
+  draw();updNav();fillMpt();drawProf();renderCross();updTrk();
+}
+let delArm=null;
+$('tb').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const i=+b.dataset.i,P=S.pts;
+  if(b.dataset.a==='up'&&i>0){[P[i-1],P[i]]=[P[i],P[i-1]]}
+  else if(b.dataset.a==='dn'&&i<P.length-1){[P[i+1],P[i]]=[P[i],P[i+1]]}
+  else if(b.dataset.a==='del'){if(delArm!==P[i].id){delArm=P[i].id;b.textContent='Sure?';return}P.splice(i,1);delArm=null}
+  else if(b.dataset.a==='go'){$('tgt').value=P[i].id;updNav();$('nav').scrollIntoView({behavior:'smooth'});return}
+  else if(b.dataset.a==='ed'){const p=P[i];editId=p.id;$('ptype').value=p.type;$('pname').value=p.name;$('village').value=p.village||'';$('khasra').value=p.khasra||'';$('rem').value=p.rem||'';
+    $('saveBtn').disabled=false;$('cancelEdit').hidden=false;$('saveMsg').textContent='Editing '+p.name+' — naya capture karein to coordinates bhi update honge';$('cap').scrollIntoView({behavior:'smooth'});return}
+  save();render()});
+
+function draw(){
+  const svg=$('map'),W=svg.clientWidth||320,H=svg.clientHeight||300,P=S.pts,PL=S.plan;svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
+  const all=P.concat(PL?PL.pts.concat(...PL.lines):[],S.cross,S.track);
+  if(!all.length){svg.innerHTML=`<text x="${W/2}" y="${H/2}" text-anchor="middle" fill="currentColor" opacity=".5" font-size="14">Route sketch yahan dikhega</text>`;return}
+  const la0=all[0].lat,k=Math.cos(la0*R);
+  const xs=P.map(p=>p.lon*k),ys=P.map(p=>p.lat);
+  const ax=all.map(p=>p.lon*k),ay=all.map(p=>p.lat);
+  const mnx=Math.min(...ax),mxx=Math.max(...ax),mny=Math.min(...ay),mxy=Math.max(...ay);
+  const pad=40,sc=Math.min((W-2*pad)/((mxx-mnx)||1e-9),(H-2*pad)/((mxy-mny)||1e-9));
+  const X=x=>pad+(x-mnx)*sc+((W-2*pad)-(mxx-mnx)*sc)/2,Y=y=>H-pad-(y-mny)*sc-((H-2*pad)-(mxy-mny)*sc)/2;
+  const pts=P.map((p,i)=>[X(xs[i]),Y(ys[i])]);
+  let s='';
+  if(PL){s+=PL.lines.map(l=>`<polyline points="${l.map(p=>X(p.lon*k)+','+Y(p.lat)).join(' ')}" fill="none" stroke="#e0a800" stroke-width="2" stroke-dasharray="7 5"/>`).join('');
+    s+=PL.pts.map(p=>`<circle cx="${X(p.lon*k)}" cy="${Y(p.lat)}" r="5" fill="none" stroke="#e0a800" stroke-width="2"/><text x="${X(p.lon*k)-8}" y="${Y(p.lat)+16}" font-size="11" text-anchor="end" fill="currentColor" opacity=".7">${esc(p.name)}</text>`).join('')}
+  if(S.track.length>1)s+=`<polyline points="${S.track.map(p=>X(p.lon*k).toFixed(1)+','+Y(p.lat).toFixed(1)).join(' ')}" fill="none" stroke="#2a7bff" stroke-width="1.5" opacity=".8"/>`;
+  if(P.length)s+=`<polyline points="${pts.map(q=>q.join(',')).join(' ')}" fill="none" stroke="currentColor" stroke-width="2.5"/>`;
+  s+=S.cross.map(c=>{const cx=X(c.lon*k),cy=Y(c.lat);return `<path d="M${cx-6} ${cy}L${cx} ${cy-6}L${cx+6} ${cy}L${cx} ${cy+6}Z" fill="#e03a2f" stroke="#fff" stroke-width="1"/><text x="${cx+8}" y="${cy+12}" font-size="10" fill="#e03a2f">${esc(c.name||c.type)}</text>`}).join('');
+  s+=pts.map((q,i)=>{const ap=P[i].type==='AP';return `<circle cx="${q[0]}" cy="${q[1]}" r="${ap?7:5}" fill="${ap?'#ffe600':'currentColor'}" stroke="#111" stroke-width="1.5"/><text x="${q[0]+10}" y="${q[1]-8}" font-size="12" font-weight="500" fill="currentColor">${esc(P[i].name)}</text>`}).join('');
+  s+=`<g transform="translate(${W-24},26)"><path d="M0 -14 L7 8 L0 3 L-7 8 Z" fill="currentColor"/><text y="22" text-anchor="middle" font-size="11" fill="currentColor">N</text></g>`;
+  if(fix){s+=`<circle cx="${X(fix.lon*k)}" cy="${Y(fix.lat)}" r="6" fill="#2a7bff" stroke="#fff" stroke-width="2"/>`}
+  svg.innerHTML=s;svg.style.color='var(--ink)';
+}
+const ro=new ResizeObserver(draw);ro.observe($('map'));
+
+/* ---------- navigate ---------- */
+let heading=null;
+function updNav(){
+  const id=$('tgt').value,p=S.pts.find(q=>q.id===id)||S.cross.find(q=>q.id===id)||S.plan?.pts.find(q=>q.id===id);
+  if(!p||!fix){$('navD').textContent='—';$('navB').textContent=p?'GPS on karein':'Target chunein';return}
+  const v=vin(fix.lat,fix.lon,p.lat,p.lon);
+  $('navD').textContent=fm(v.d);
+  $('navB').textContent='Bearing '+dms(v.b)+' · your GPS ±'+fix.acc.toFixed(1)+' m'+(heading==null?' · arrow = north-up':'');
+  const rot=heading==null?v.b:v.b-heading;
+  $('arrow').firstElementChild.style.transform=`rotate(${rot}deg)`;
+  draw();
+}
+$('tgt').addEventListener('change',updNav);
+function onOri(e){if(e.webkitCompassHeading!=null)heading=e.webkitCompassHeading;else if(e.absolute&&e.alpha!=null)heading=360-e.alpha;else return;
+  $('compTxt').textContent='Heading '+Math.round(heading)+'°';updNav()}
+$('compBtn').addEventListener('click',async()=>{
+  try{if(typeof DeviceOrientationEvent!=='undefined'&&DeviceOrientationEvent.requestPermission){const r=await DeviceOrientationEvent.requestPermission();if(r!=='granted'){$('compTxt').textContent='Compass permission denied';return}}
+    window.addEventListener('deviceorientation',onOri);window.addEventListener('deviceorientationabsolute',onOri);$('compTxt').textContent='Compass on — phone ko flat pakdein'}
+  catch(e){$('compTxt').textContent='Compass available nahi: '+e.message}
+});
+
+/* ---------- export ---------- */
+function csv(){
+  const {rows}=calc(),q=v=>{v=String(v??'');return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
+  const h=['Name','Type','Latitude','Longitude','GPS_Altitude_m','DEM_Elevation_m','Accuracy_m','Samples','UTM_Zone','Easting','Northing','Span_m','Chainage_m','Bearing','Deflection','Village','Khasra','Remarks','Time'];
+  return [h.join(',')].concat(rows.map(o=>{const p=o.p,u=utm(p.lat,p.lon);return [p.name,p.type,p.lat.toFixed(8),p.lon.toFixed(8),p.alt==null?'':(+p.alt).toFixed(2),p.dem==null?'':(+p.dem).toFixed(1),p.acc==null?'':(+p.acc).toFixed(2),p.n,u.z,u.E.toFixed(3),u.N.toFixed(3),o.span==null?'':o.span.toFixed(2),o.ch.toFixed(2),o.brg==null?'':dms(o.brg),o.def==null?'':dms(o.def)+(o.def>=0?' RT':' LT'),p.village,p.khasra,p.rem,p.t].map(q).join(',')})).join('\n');
+}
+/* ---------- shared attribute sets (KML, GeoJSON) ---------- */
+const f1=v=>v==null||isNaN(v)?'':(+v).toFixed(1);
+const zone0=()=>{const z=S.pts[0]||S.cross[0]||S.track[0]||S.plan?.pts[0];return z?Math.floor((z.lon+180)/6)+1:null};
+const utS=(la,lo)=>{const u=utm(la,lo,zone0());return u.z+' '+u.E.toFixed(2)+' E, '+u.N.toFixed(2)+' N'};
+const PCODE={AP:2,Tower:3,'GSS / Gantry':4,Crossing:19,Other:5};
+function ptProps(o){const p=o.p;return{Type:p.type,'Chainage (m)':o.ch.toFixed(2),'Span from previous (m)':o.span==null?'':o.span.toFixed(2),'Bearing ahead':o.brg==null?'':dms(o.brg),Deflection:o.def==null?'':dms(o.def)+(o.def>=0?' RT':' LT'),
+  Latitude:p.lat.toFixed(8),Longitude:p.lon.toFixed(8),UTM:utS(p.lat,p.lon),'Ground RL DEM (m)':f1(p.dem),'GPS altitude (m)':f1(p.alt),'Accuracy (m)':p.acc==null?'':'±'+(+p.acc).toFixed(2),Samples:p.n||'',Village:p.village,Khasra:p.khasra,Remarks:p.rem,'PLS-CADD code':PCODE[p.type]||5,Time:p.t}}
+function crProps(c,i){return{Type:c.type,Detail:c.name,'Chainage (m)':i.ch==null?'':i.ch.toFixed(2),'Offset from route':i.d==null?'':i.d.toFixed(1)+' m '+(i.side==='L'?'left':'right'),'Crossing angle':i.ang==null?'':i.ang.toFixed(1)+'°',
+  'Object height (m)':c.h??'',Latitude:c.lat.toFixed(8),Longitude:c.lon.toFixed(8),UTM:utS(c.lat,c.lon),'Ground RL DEM (m)':f1(c.dem),'GPS altitude (m)':f1(c.alt),'Accuracy (m)':'±'+(+c.acc).toFixed(2),Remarks:c.rem,'PLS-CADD code':c.code,Time:c.t}}
+
+function kml(){
+  const x=esc,{rows,total}=calc();
+  const nz=o=>Object.entries(o).filter(([k,v])=>v!==''&&v!=null);
+  const tbl=o=>'<![CDATA[<table border="1" cellpadding="3" style="border-collapse:collapse">'+nz(o).map(([k,v])=>`<tr><td><b>${x(k)}</b></td><td>${x(v)}</td></tr>`).join('')+'</table>]]>';
+  const ext=o=>'<ExtendedData>'+nz(o).map(([k,v])=>`<Data name="${x(k)}"><value>${x(v)}</value></Data>`).join('')+'</ExtendedData>';
+  const pm=(n,sty,o,lon,lat,z)=>`<Placemark><name>${x(n)}</name><styleUrl>#${sty}</styleUrl><description>${tbl(o)}</description>${ext(o)}<Point><altitudeMode>clampToGround</altitudeMode><coordinates>${lon.toFixed(8)},${lat.toFixed(8)},${z==null?0:(+z).toFixed(2)}</coordinates></Point></Placemark>`;
+  const ln=(n,sty,arr,o)=>`<Placemark><name>${x(n)}</name><styleUrl>#${sty}</styleUrl>${o?'<description>'+tbl(o)+'</description>':''}<LineString><tessellate>1</tessellate><altitudeMode>clampToGround</altitudeMode><coordinates>${arr.map(p=>p.lon.toFixed(8)+','+p.lat.toFixed(8)+',0').join(' ')}</coordinates></LineString></Placemark>`;
+  const ic=n=>'http://maps.google.com/mapfiles/kml/shapes/'+n+'.png';
+  const st=(id,col,sc,h)=>`<Style id="${id}"><IconStyle><color>${col}</color><scale>${sc}</scale><Icon><href>${ic(h)}</href></Icon></IconStyle><LabelStyle><scale>0.85</scale></LabelStyle></Style>`;
+  const ls=(id,col,w)=>`<Style id="${id}"><LineStyle><color>${col}</color><width>${w}</width></LineStyle></Style>`;
+  const styles=st('ap','ff00e6ff',1.3,'placemark_circle')+st('tw','ffffffff',1.1,'triangle')+st('gss','ffff7a2a',1.3,'square')+st('pt','ffcccccc',0.9,'placemark_circle')+st('cr','ff0000ff',1.1,'caution')+st('pl','ff00a5ff',0.9,'open-diamond')+st('cam','ffffffff',0.9,'camera')+
+    ls('route','ff00e6ff',4)+ls('trk','ffff7a2a',2)+ls('plan','ff00a5ff',2)+ls('dir','ff0000ff',3);
+  const ci=S.cross.map(c=>[c,crossInfo(c)]);
+  let b=`<Folder><name>Survey points (${rows.length})</name>`+rows.map(o=>pm(o.p.name,{AP:'ap',Tower:'tw','GSS / Gantry':'gss'}[o.p.type]||'pt',ptProps(o),o.p.lon,o.p.lat,o.p.dem??o.p.alt)).join('')+'</Folder>';
+  if(S.pts.length>1)b+=ln(S.proj+' — surveyed route','route',S.pts,{'Route length (m)':total.toFixed(2),Points:S.pts.length,'Angle points':S.pts.filter(p=>p.type==='AP').length});
+  if(ci.length)b+=`<Folder><name>Crossings (${ci.length})</name>`+ci.map(([c,i])=>pm(c.name?c.type+': '+c.name:c.type,'cr',crProps(c,i),c.lon,c.lat,c.dem??c.alt)+(c.lat2!=null?ln((c.name||c.type)+' direction','dir',[{lat:c.lat,lon:c.lon},{lat:c.lat2,lon:c.lon2}]):'')).join('')+'</Folder>';
+  if(S.track.length>1)b+=ln('Auto track ('+S.track.length+' pts)','trk',S.track,{'Track points':S.track.length});
+  if(S.plan)b+=`<Folder><name>Plan: ${x(S.plan.name)}</name>`+S.plan.lines.map((l,i)=>ln('Plan line '+(i+1),'plan',l)).join('')+S.plan.pts.map(p=>pm(p.name,'pl',{Source:'Plan (imported)',UTM:utS(p.lat,p.lon)},p.lon,p.lat,0)).join('')+'</Folder>';
+  const md=M.filter(m=>m.lat!=null);
+  if(md.length)b+='<Folder><name>Photos &amp; videos</name>'+md.map(m=>pm(mname(m,m.kind==='photo'?'jpg':m.ext),'cam',{Kind:m.kind,Point:pname(m.pointId),Note:m.note,Facing:m.heading!=null?Math.round(m.heading)+'°':'','Accuracy (m)':'±'+(+m.acc||0).toFixed(1),UTM:utS(m.lat,m.lon),Time:m.t},m.lon,m.lat,m.alt)).join('')+'</Folder>';
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>${x(S.proj)}</name><description>${tbl({Project:S.proj,'Route length (m)':total.toFixed(2),Points:S.pts.length,Crossings:S.cross.length,'Datum':'WGS84, UTM zone '+(zone0()||'')+'N','Exported':new Date().toLocaleString()})}</description>${styles}${b}</Document></kml>`;
+}
+function geojson(){
+  const {rows}=calc(),F=(props,g)=>({type:'Feature',properties:props,geometry:g}),P=(lon,lat,z)=>({type:'Point',coordinates:[lon,lat,z??0]});
+  const f=rows.map(o=>F({name:o.p.name,layer:'survey',...ptProps(o)},P(o.p.lon,o.p.lat,o.p.dem??o.p.alt)));
+  S.cross.forEach(c=>f.push(F({name:c.name||c.type,layer:'crossing',...crProps(c,crossInfo(c))},P(c.lon,c.lat,c.dem??c.alt))));
+  if(S.pts.length>1)f.push(F({name:S.proj+' route',layer:'route'},{type:'LineString',coordinates:S.pts.map(p=>[p.lon,p.lat])}));
+  if(S.track.length>1)f.push(F({name:'track',layer:'track'},{type:'LineString',coordinates:S.track.map(p=>[p.lon,p.lat,p.dem??p.alt??0])}));
+  if(S.plan)S.plan.lines.forEach((l,i)=>f.push(F({name:'plan '+(i+1),layer:'plan'},{type:'LineString',coordinates:l.map(p=>[p.lon,p.lat])})));
+  return JSON.stringify({type:'FeatureCollection',features:f},null,1);
+}
+const fname=ext=>(S.proj||'route').replace(/[^\w\- ]+/g,'').trim().replace(/\s+/g,'_')+'.'+ext;
+document.querySelectorAll('[data-ex]').forEach(b=>b.addEventListener('click',async()=>{
+  if(!S.pts.length){$('exMsg').textContent='Export ke liye pehle points save karein.';return}
+  const t=b.dataset.ex,txt=t==='kml'?kml():t==='csv'?csv():geojson();
+  const mime={kml:'application/vnd.google-earth.kml+xml',csv:'text/csv',geojson:'application/geo+json'}[t];
+  const file=new File([txt],fname(t),{type:mime});
+  try{if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:fname(t)});$('exMsg').textContent='Shared '+fname(t);return}}catch(e){if(e.name==='AbortError')return}
+  try{const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=fname(t);document.body.appendChild(a);a.click();a.remove();$('exMsg').textContent='Downloaded '+fname(t)+' (Files app → Downloads)'}
+  catch(e){$('exMsg').textContent='Download nahi hua — "Copy CSV" use karein.'}
+}));
+$('copyCsv').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(csv());$('exMsg').textContent='CSV copied'}catch(e){$('exMsg').textContent='Copy blocked by browser'}});
+
+/* ---------- import ---------- */
+$('impBtn').addEventListener('click',()=>{
+  let n=0;for(const line of $('imp').value.split(/\n/)){const parts=line.split(/[,\t;]+/).map(s=>s.trim()).filter(Boolean);if(!parts.length)continue;
+    const nums=parts.map(Number),idx=nums.findIndex((v,i)=>!isNaN(v)&&!isNaN(nums[i+1]));if(idx<0)continue;
+    const lat=nums[idx],lon=nums[idx+1];if(Math.abs(lat)>90||Math.abs(lon)>180)continue;
+    const name=idx>0?parts[0]:autoName('AP');
+    S.pts.push({id:Date.now().toString(36)+n,name,type:/^T\d/i.test(name)?'Tower':'AP',village:'',khasra:'',rem:'Planned (imported)',lat,lon,alt:null,acc:null,n:0,t:new Date().toLocaleString()});n++}
+  save();render();$('impMsg').textContent=n+' points added';$('imp').value='';
+});
+let clrArm=false;
+$('clrBtn').addEventListener('click',()=>{if(!clrArm){clrArm=true;$('clrBtn').textContent='Tap again to delete all';setTimeout(()=>{clrArm=false;$('clrBtn').textContent='Clear all points'},4000);return}
+  S.pts=[];save();render();clrArm=false;$('clrBtn').textContent='Clear all points'});
+
+/* ---------- route geometry ---------- */
+function routeLine(){return S.pts.length>1?S.pts:(S.plan&&S.plan.lines[0])||null}
+function project(line,lat,lon){
+  const k=Math.cos(lat*R)*6371000*R,kk=6371000*R;let best=null,ch=0;
+  for(let j=1;j<line.length;j++){const a=line[j-1],b=line[j];
+    const ax=(a.lon-lon)*k,ay=(a.lat-lat)*kk,bx=(b.lon-lon)*k,by=(b.lat-lat)*kk,dx=bx-ax,dy=by-ay,L2=dx*dx+dy*dy;
+    const t=L2?Math.max(0,Math.min(1,-(ax*dx+ay*dy)/L2)):0,d=Math.hypot(ax+t*dx,ay+t*dy),v=vin(a.lat,a.lon,b.lat,b.lon);
+    if(!best||d<best.d)best={d,side:dx*(-ay)-dy*(-ax)>0?'L':'R',ch:ch+t*v.d,brg:v.b};ch+=v.d}
+  return best;
+}
+function crossInfo(c){const line=routeLine();if(!line||line.length<2)return{};const p=project(line,c.lat,c.lon);let ang=null;
+  if(c.lat2!=null){let a=Math.abs(vin(c.lat,c.lon,c.lat2,c.lon2).b-p.brg)%180;if(a>90)a=180-a;ang=a}return{...p,ang}}
+
+/* ---------- auto track ---------- */
+const TINT=[5,10,25,50,100];let trkInt=10,trk=false,wake=null,trkLenV=0;
+for(let i=1;i<S.track.length;i++)trkLenV+=vin(S.track[i-1].lat,S.track[i-1].lon,S.track[i].lat,S.track[i].lon).d;
+seg($('tint'),TINT,trkInt,'m',v=>trkInt=v);
+$('trkMsg').dataset.def=$('trkMsg').textContent;
+async function lockScreen(){try{if('wakeLock' in navigator)wake=await navigator.wakeLock.request('screen')}catch(e){}}
+document.addEventListener('visibilitychange',()=>{if(trk&&document.visibilityState==='visible')lockScreen()});
+function updTrk(){$('trkMsg').textContent=S.track.length?`${S.track.length} track points · ${fm(trkLenV)}${trk?' · recording…':''}`:(trk?'Recording… GPS fix ka intezaar':$('trkMsg').dataset.def)}
+function trackTick(){
+  const f=kf||fix;if(fix.acc>20)return;
+  const last=S.track[S.track.length-1];let d=0;
+  if(last){d=vin(last.lat,last.lon,f.lat,f.lon).d;if(d<trkInt)return}
+  S.track.push({lat:+f.lat.toFixed(8),lon:+f.lon.toFixed(8),alt:fix.alt==null?null:+fix.alt.toFixed(1),acc:+fix.acc.toFixed(1),t:Date.now()});
+  trkLenV+=d;save();updTrk();draw();
+}
+$('trkBtn').addEventListener('click',()=>{
+  if(!trk){if(watch===null)$('gpsBtn').click();trk=true;lockScreen();$('trkBtn').textContent='Stop auto track'}
+  else{trk=false;try{wake&&wake.release()}catch(e){}wake=null;$('trkBtn').textContent='Start auto track'}
+  updTrk()});
+let trkArm=false;
+$('trkClr').addEventListener('click',()=>{if(!trkArm){trkArm=true;$('trkClr').textContent='Tap again to clear';setTimeout(()=>{trkArm=false;$('trkClr').textContent='Clear track'},4000);return}
+  S.track=[];trkLenV=0;save();updTrk();draw();trkArm=false;$('trkClr').textContent='Clear track'});
+
+/* ---------- crossings ---------- */
+const CT=[['Road',10],['Railway',11],['River / Nala',12],['Canal',13],['Power line',14],['LT / Telecom',15],['Pipeline',16],['Building',17],['Trees',18],['Other',19]];
+$('cgrid').innerHTML=CT.map(([n,c])=>`<button data-c="${c}">${n}</button>`).join('');
+let cap2=null,crossBusy=false;
+const avgFor=sec=>new Promise(res=>{cap2={s:[]};setTimeout(()=>{const s=cap2.s;cap2=null;res(s.length?compute(s):null)},sec*1000)});
+$('cgrid').addEventListener('click',async e=>{const b=e.target.closest('button');if(!b||crossBusy)return;
+  if(!fix){if(watch===null)$('gpsBtn').click();$('cMsg').textContent='GPS fix ka intezaar… thodi der mein phir tap karein.';return}
+  const [n,c]=CT.find(x=>x[1]==b.dataset.c);let r;
+  if($('cAvg').checked){crossBusy=true;$('cMsg').textContent='10 s averaging… phone hilaayein nahi';r=await avgFor(10);crossBusy=false;if(!r){$('cMsg').textContent='Readings nahi mili, dobara try karein';return}}
+  else{const f=kf||fix;r={lat:f.lat,lon:f.lon,alt:fix.alt,acc:kf?Math.max(Math.sqrt(kf.P),0.5):fix.acc,n:1}}
+  const h=parseFloat($('cH').value);
+  S.cross.push({id:'c'+Date.now().toString(36),type:n,code:c,name:$('cName').value.trim(),h:isNaN(h)?null:h,rem:$('cRem').value.trim(),lat:r.lat,lon:r.lon,alt:r.alt,acc:+(+r.acc).toFixed(2),n:r.n,t:new Date().toLocaleString()});
+  save();$('cName').value='';$('cH').value='';$('cRem').value='';render();
+  $('cMsg').textContent=`${n} saved (±${(+r.acc).toFixed(1)} m). Crossing angle ke liye road/line ke saath 15–20 m chal kar list mein "Dir" dabayein.`});
+function renderCross(){
+  $('ctb').innerHTML=S.cross.map(c=>{const i=crossInfo(c);return `<tr><td><b>${esc(c.type)}</b>${c.name?' · '+esc(c.name):''}<div class="small">${esc(c.rem||'')} ±${(+c.acc).toFixed(1)} m</div></td>
+    <td>${i.ch==null?'':fm(i.ch)}</td><td>${i.d==null?'':i.d.toFixed(1)+' m '+i.side}</td><td>${i.ang==null?'':i.ang.toFixed(1)+'°'}</td>
+    <td>${c.dem!=null?(+c.dem).toFixed(1)+' m':c.alt!=null?(+c.alt).toFixed(1)+' GPS':''}</td><td>${c.h!=null?c.h+' m':''}</td>
+    <td><div class="row"><button data-a="dir" data-id="${esc(c.id)}">${c.lat2!=null?'Dir ✓':'Dir'}</button><button data-a="go" data-id="${esc(c.id)}">Go</button><button data-a="del" data-id="${esc(c.id)}" aria-label="Delete">✕</button></div></td></tr>`}).join('')||'<tr><td class="small" colspan="7">Abhi koi crossing nahi.</td></tr>';
+}
+let cDel=null;
+$('ctb').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const c=S.cross.find(q=>q.id===b.dataset.id);if(!c)return;
+  if(b.dataset.a==='dir'){if(!fix){$('cMsg').textContent='GPS on karein';return}const f=kf||fix;
+    if(vin(c.lat,c.lon,f.lat,f.lon).d<5){$('cMsg').textContent='Crossing se kam se kam 10–20 m road/line ke saath chal kar dabayein.';return}
+    c.lat2=f.lat;c.lon2=f.lon;save();render();$('cMsg').textContent='Direction saved — crossing angle calculate ho gaya.'}
+  else if(b.dataset.a==='go'){$('tgt').value=c.id;updNav();$('nav').scrollIntoView({behavior:'smooth'})}
+  else if(b.dataset.a==='del'){if(cDel!==c.id){cDel=c.id;b.textContent='Sure?';return}S.cross=S.cross.filter(q=>q!==c);cDel=null;save();render()}});
+
+/* ---------- zip writer (stored, no compression) ---------- */
+const CRC=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
+function crc32(u){let c=0xFFFFFFFF;for(let i=0;i<u.length;i++)c=CRC[(c^u[i])&255]^(c>>>8);return(c^0xFFFFFFFF)>>>0}
+function zip(files){const enc=new TextEncoder(),parts=[],cen=[];let off=0;
+  for(const f of files){const nm=enc.encode(f.name),d=f.data,crc=crc32(d),h=new DataView(new ArrayBuffer(30));
+    h.setUint32(0,0x04034b50,true);h.setUint16(4,20,true);h.setUint16(6,0x0800,true);h.setUint16(12,0x21,true);h.setUint32(14,crc,true);h.setUint32(18,d.length,true);h.setUint32(22,d.length,true);h.setUint16(26,nm.length,true);
+    parts.push(h,nm,d);
+    const c=new DataView(new ArrayBuffer(46));c.setUint32(0,0x02014b50,true);c.setUint16(4,20,true);c.setUint16(6,20,true);c.setUint16(8,0x0800,true);c.setUint16(14,0x21,true);c.setUint32(16,crc,true);c.setUint32(20,d.length,true);c.setUint32(24,d.length,true);c.setUint16(28,nm.length,true);c.setUint32(42,off,true);
+    cen.push(c,nm);off+=30+nm.length+d.length}
+  const cs=cen.reduce((a,x)=>a+x.byteLength,0),e=new DataView(new ArrayBuffer(22));
+  e.setUint32(0,0x06054b50,true);e.setUint16(8,files.length,true);e.setUint16(10,files.length,true);e.setUint32(12,cs,true);e.setUint32(16,off,true);
+  return new Blob([...parts,...cen,e],{type:'application/zip'});
+}
+
+/* ---------- PLS-CADD / CAD / table builders ---------- */
+const zOf=o=>o.dem!=null?o.dem:o.alt;
+const nm1=s=>String(s??'').replace(/[\r\n]+/g,' ').trim();
+function xyz(){
+  const z0=zone0(),out=[],add=(la,lo,z,code,d)=>{if(z==null||isNaN(z))return;const u=utm(la,lo,z0);out.push(`${u.E.toFixed(3)} ${u.N.toFixed(3)} ${(+z).toFixed(2)} ${code} ${nm1(d)}`)};
+  (S.prof||[]).forEach(p=>add(p.lat,p.lon,p.z,1,'GROUND CH '+p.ch.toFixed(1)+(p.pt?' '+p.pt:'')));
+  calc().rows.forEach(o=>add(o.p.lat,o.p.lon,zOf(o.p),PCODE[o.p.type]||5,o.p.name+' CH '+o.ch.toFixed(1)));
+  S.cross.forEach(c=>{const z=zOf(c),i=crossInfo(c);add(c.lat,c.lon,z,c.code,c.type+' '+(c.name||'')+(i.ch!=null?' CH '+i.ch.toFixed(1):''));
+    if(c.h!=null&&z!=null)add(c.lat,c.lon,z+c.h,c.code+100,'TOP '+c.type+' '+(c.name||'')+' H='+c.h);
+    if(c.lat2!=null)add(c.lat2,c.lon2,z,c.code,'DIR '+c.type+' '+(c.name||''))});
+  S.track.forEach(t=>add(t.lat,t.lon,zOf(t),20,'TRACK'));
+  return out.join('\r\n')+'\r\n';
+}
+function stationCsv(){
+  const z0=zone0(),r=[],q=v=>{v=String(v??'');return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
+  (S.prof||[]).forEach(p=>{const u=utm(p.lat,p.lon,z0);r.push([p.ch,0,u.E,u.N,p.z,1,p.pt||'Ground',''])});
+  if(!S.prof)calc().rows.forEach(o=>{const u=utm(o.p.lat,o.p.lon,z0);r.push([o.ch,0,u.E,u.N,zOf(o.p),PCODE[o.p.type]||5,o.p.name,''])});
+  S.cross.forEach(c=>{const i=crossInfo(c);if(i.ch==null)return;const u=utm(c.lat,c.lon,z0);r.push([i.ch,i.side==='L'?-i.d:i.d,u.E,u.N,zOf(c),c.code,c.type+' '+(c.name||''),c.h??''])});
+  r.sort((a,b)=>a[0]-b[0]);
+  return 'Station_m,Offset_m(+right),Easting,Northing,Ground_RL_m,Feature_code,Description,Object_height_m\r\n'+r.map(a=>[(+a[0]).toFixed(2),(+a[1]).toFixed(2),(+a[2]).toFixed(3),(+a[3]).toFixed(3),a[4]==null?'':(+a[4]).toFixed(2),a[5],a[6],a[7]].map(q).join(',')).join('\r\n')+'\r\n';
+}
+function piCsv(){const z0=zone0();return 'PI,Type,Easting,Northing,Latitude,Longitude,Station_m,Span_m,Bearing_ahead,Deflection,Ground_RL_m\r\n'+calc().rows.map(o=>{const p=o.p,u=utm(p.lat,p.lon,z0);
+  return [p.name,p.type,u.E.toFixed(3),u.N.toFixed(3),p.lat.toFixed(8),p.lon.toFixed(8),o.ch.toFixed(2),o.span==null?'':o.span.toFixed(2),o.brg==null?'':dms(o.brg),o.def==null?'':dms(o.def)+(o.def>=0?' RT':' LT'),f1(zOf(p))].map(v=>/[",]/.test(v)?'"'+String(v).replace(/"/g,'""')+'"':v).join(',')}).join('\r\n')+'\r\n'}
+function crossCsv(){const z0=zone0(),q=v=>{v=String(v??'');return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
+  return 'Type,Detail,Code,Latitude,Longitude,Easting,Northing,Station_m,Offset_m,Side,Crossing_angle_deg,Ground_RL_m,GPS_alt_m,Object_height_m,Accuracy_m,Remarks,Time\r\n'+S.cross.map(c=>{const i=crossInfo(c),u=utm(c.lat,c.lon,z0);
+  return [c.type,c.name,c.code,c.lat.toFixed(8),c.lon.toFixed(8),u.E.toFixed(3),u.N.toFixed(3),i.ch==null?'':i.ch.toFixed(2),i.d==null?'':i.d.toFixed(2),i.side||'',i.ang==null?'':i.ang.toFixed(1),f1(c.dem),f1(c.alt),c.h??'',c.acc,c.rem,c.t].map(q).join(',')}).join('\r\n')+'\r\n'}
+function trackCsv(){const z0=zone0();return 'No,Latitude,Longitude,Easting,Northing,Ground_RL_m,GPS_alt_m,Accuracy_m,Time\r\n'+S.track.map((t,i)=>{const u=utm(t.lat,t.lon,z0);return [i+1,t.lat,t.lon,u.E.toFixed(3),u.N.toFixed(3),f1(t.dem),f1(t.alt),t.acc,new Date(t.t).toLocaleString().replace(/,/g,'')].join(',')}).join('\r\n')+'\r\n'}
+function profileCsv(){return 'Chainage_m,Latitude,Longitude,DEM_Elevation_m,Point\r\n'+(S.prof||[]).map(p=>[p.ch,p.lat,p.lon,p.z,p.pt].join(',')).join('\r\n')+'\r\n'}
+
+/* DXF (R12 ASCII) — opens in AutoCAD, BricsCAD, ZWCAD, QGIS */
+const dt=s=>String(s??'').replace(/°/g,'%%d').replace(/[^\x20-\x7E]/g,'');
+const dL=(ly,x1,y1,x2,y2)=>`0\nLINE\n8\n${ly}\n10\n${x1.toFixed(3)}\n20\n${y1.toFixed(3)}\n30\n0\n11\n${x2.toFixed(3)}\n21\n${y2.toFixed(3)}\n31\n0\n`;
+const dT=(ly,x,y,h,t,rot)=>`0\nTEXT\n8\n${ly}\n10\n${x.toFixed(3)}\n20\n${y.toFixed(3)}\n30\n0\n40\n${h}\n1\n${dt(t)}\n50\n${rot||0}\n`;
+const dP=(ly,x,y,z)=>`0\nPOINT\n8\n${ly}\n10\n${x.toFixed(3)}\n20\n${y.toFixed(3)}\n30\n${(+z||0).toFixed(3)}\n`;
+const dxf=E=>'0\nSECTION\n2\nENTITIES\n'+E.join('')+'0\nENDSEC\n0\nEOF\n';
+function dxfPlan(){
+  const z0=zone0(),E=[],u=(la,lo)=>utm(la,lo,z0),{rows}=calc();
+  rows.forEach((o,i)=>{const a=u(o.p.lat,o.p.lon);
+    if(i>0){const b=u(rows[i-1].p.lat,rows[i-1].p.lon);E.push(dL('ROUTE',b.E,b.N,a.E,a.N))}
+    E.push(dP('POINTS',a.E,a.N,zOf(o.p)),dT('POINT_NAMES',a.E+3,a.N+3,5,o.p.name),dT('POINT_DATA',a.E+3,a.N-4,2.5,'CH '+o.ch.toFixed(1)+(o.def!=null?'  DEFL '+dms(o.def)+(o.def>=0?' RT':' LT'):'')+(zOf(o.p)!=null?'  RL '+(+zOf(o.p)).toFixed(1):'')))});
+  S.cross.forEach(c=>{const a=u(c.lat,c.lon);E.push(dP('CROSSINGS',a.E,a.N,zOf(c)),dL('CROSSINGS',a.E-2,a.N-2,a.E+2,a.N+2),dL('CROSSINGS',a.E-2,a.N+2,a.E+2,a.N-2),dT('CROSSING_TEXT',a.E+3,a.N+2,3,c.type+' '+(c.name||'')+(c.h!=null?' H='+c.h:'')));
+    if(c.lat2!=null){const b=u(c.lat2,c.lon2),dx=b.E-a.E,dy=b.N-a.N;E.push(dL('CROSSING_DIR',a.E-dx,a.N-dy,b.E,b.N))}});
+  for(let i=1;i<S.track.length;i++){const a=u(S.track[i-1].lat,S.track[i-1].lon),b=u(S.track[i].lat,S.track[i].lon);E.push(dL('TRACK',a.E,a.N,b.E,b.N))}
+  if(S.plan){S.plan.lines.forEach(l=>{for(let i=1;i<l.length;i++){const a=u(l[i-1].lat,l[i-1].lon),b=u(l[i].lat,l[i].lon);E.push(dL('PLAN',a.E,a.N,b.E,b.N))}});
+    S.plan.pts.forEach(p=>{const a=u(p.lat,p.lon);E.push(dP('PLAN',a.E,a.N,0),dT('PLAN',a.E+3,a.N-8,4,p.name))})}
+  return dxf(E);
+}
+function dxfProfile(){
+  const P=(S.prof||[]).filter(p=>p.z!=null);if(P.length<2)return null;
+  const VE=10,zs=P.map(p=>p.z),dat=Math.floor(Math.min(...zs)/5)*5-5,top=Math.ceil(Math.max(...zs,...S.cross.map(c=>(zOf(c)??0)+(c.h||0)))/5)*5+10;
+  const Y=z=>(z-dat)*VE,L0=P[P.length-1].ch,E=[];
+  const gAt=ch=>{for(let i=1;i<P.length;i++)if(P[i].ch>=ch){const a=P[i-1],b=P[i],f=(ch-a.ch)/((b.ch-a.ch)||1);return a.z+(b.z-a.z)*f}return P[P.length-1].z};
+  for(let i=1;i<P.length;i++)E.push(dL('GROUND',P[i-1].ch,Y(P[i-1].z),P[i].ch,Y(P[i].z)));
+  for(let z=dat;z<=top;z+=5){E.push(dL('GRID',0,Y(z),L0,Y(z)),dT('GRID_TEXT',-45,Y(z)-2,5,'RL '+z))}
+  E.push(dL('BAND',0,-5,L0,-5),dL('BAND',0,-60,L0,-60),dL('BAND',0,-115,L0,-115),dT('BAND_TEXT',-120,-35,6,'CHAINAGE (m)'),dT('BAND_TEXT',-120,-90,6,'GROUND RL (m)'));
+  for(let c=0;c<=L0;c+=100){E.push(dL('GRID',c,0,c,Y(top)),dL('BAND',c,-5,c,-15),dT('BAND_TEXT',c+2,-55,4,c.toFixed(0),90),dT('BAND_TEXT',c+2,-110,4,gAt(c).toFixed(2),90))}
+  const {rows}=calc();
+  P.filter(p=>p.pt).forEach(p=>{const o=rows.find(r=>r.p.name===p.pt);E.push(dL('AP',p.ch,Y(p.z),p.ch,Y(top)),dT('AP_TEXT',p.ch+2,Y(top)+4,6,p.pt+(o&&o.def!=null?'  '+dms(o.def)+(o.def>=0?' RT':' LT'):''),90),
+    dT('AP_TEXT',p.ch+2,-55,4.5,p.ch.toFixed(1),90),dT('AP_TEXT',p.ch+2,-110,4.5,p.z.toFixed(2),90))});
+  S.cross.forEach(c=>{const i=crossInfo(c);if(i.ch==null||i.ch>L0)return;const g=zOf(c)??gAt(i.ch),h=c.h||0;
+    E.push(dL('CROSSING',i.ch,Y(g),i.ch,Y(g+Math.max(h,2))),dL('CROSSING',i.ch-3,Y(g+Math.max(h,2)),i.ch+3,Y(g+Math.max(h,2))),
+      dT('CROSSING_TEXT',i.ch+2,Y(g+Math.max(h,2))+3,4.5,c.type+' '+(c.name||'')+(h?' H='+h+'m':'')+(i.ang!=null?' ANG '+i.ang.toFixed(0)+'°':''),90),
+      dT('CROSSING_TEXT',i.ch+2,-55,4,i.ch.toFixed(1),90),dT('CROSSING_TEXT',i.ch+2,-110,4,(+g).toFixed(2),90))});
+  E.push(dT('TITLE',0,Y(top)+90,12,S.proj+' - ground profile'),dT('TITLE',0,Y(top)+72,6,'1 unit = 1 m horizontal. Vertical exaggeration 10x: plot at H 1:2000 = V 1:200. Datum RL '+dat+' m. Ground from Copernicus DEM ~90 m (approx MSL) - verify with field levels.'));
+  return dxf(E);
+}
+function readme(ok){return `${S.proj} - survey package
+Exported: ${new Date().toLocaleString()}
+Coordinates: WGS84. Projected: UTM zone ${zone0()}N (EPSG:${32600+(zone0()||43)}). Units: metres.
+Ground RL: ${ok?'Copernicus DEM GLO-90 (~90 m grid, approx MSL, +/-few m) via Open-Meteo':'NOT available (offline) - GPS altitude used where present'}.
+Phone GPS points: horizontal accuracy as listed per point (typically 1-5 m). Not a substitute for DGPS/RTK/total-station levels.
+
+FOLDERS
+ Google_Earth/   route.kmz  - all points, crossings, route, track, plan, photos with full attribute tables
+ PLS-CADD/       survey_points.xyz      E N Z FeatureCode Description  (Terrain > Import XYZ)
+                 station_offset_elev.csv  station, offset(+right), E, N, RL, code, description, object height
+                 alignment_PI.csv       angle points for the alignment (Sections > Alignment from PI)
+ CAD/            plan_UTM.dxf          plan in real UTM coordinates (layers ROUTE, POINTS, CROSSINGS, TRACK, PLAN)
+                 profile_VE10.dxf      ground profile, chainage/RL bands, APs, crossings (vertical x10)
+ Tables/         points.csv, crossings.csv, track.csv, elevation_profile.csv (open in Excel)
+ Photos/         geo-stamped photos (coordinates printed on image)
+ backup/         project.json - restore in the tool with "Restore backup"
+
+FEATURE CODES (add to your PLS-CADD feature code table)
+ 1 Ground (DEM profile)     2 Angle point (AP)      3 Tower         4 GSS / gantry      5 Other survey point
+ 10 Road  11 Railway  12 River/Nala  13 Canal  14 Power line  15 LT/Telecom  16 Pipeline  17 Building  18 Trees  19 Other crossing
+ 1xx  Top of object (wire / roof / tree) = code + 100, Z = ground + measured height
+ 20 Auto track point
+`}
+
+/* ---------- export buttons ---------- */
+const baseName=()=>(S.proj||'route').replace(/[^\w\- ]+/g,'').trim().replace(/\s+/g,'_')||'route';
+const enc8=s=>new TextEncoder().encode(s);
+$('pkgBtn').addEventListener('click',async()=>{
+  if(!S.pts.length&&!S.cross.length&&!S.track.length){$('pkgMsg').textContent='Export ke liye pehle kuch data record karein.';return}
+  const b=$('pkgBtn');b.disabled=true;$('pkgMsg').textContent='Elevation (terrain) data la raha hoon…';
+  try{const ok=await ensureDEM();render();$('pkgMsg').textContent='Files bana raha hoon…';
+    const B=baseName(),F=(n,s)=>({name:B+'/'+n,data:typeof s==='string'?enc8(s):s});
+    const files=[F('README.txt',readme(ok)),F('Google_Earth/route.kmz',new Uint8Array(await zip([{name:'doc.kml',data:enc8(kml())}]).arrayBuffer())),
+      F('PLS-CADD/survey_points.xyz',xyz()),F('PLS-CADD/station_offset_elev.csv',stationCsv()),F('PLS-CADD/alignment_PI.csv',piCsv()),
+      F('CAD/plan_UTM.dxf',dxfPlan()),F('Tables/points.csv',csv()),F('Tables/crossings.csv',crossCsv()),F('Tables/track.csv',trackCsv()),F('Tables/elevation_profile.csv',profileCsv()),
+      F('Tables/route.geojson',geojson()),F('backup/project.json',JSON.stringify(S))];
+    const pd=dxfProfile();if(pd)files.push(F('CAD/profile_VE10.dxf',pd));
+    if($('pkgPh').checked){const ph=M.filter(m=>m.kind==='photo');for(let i=0;i<ph.length;i++){$('pkgMsg').textContent=`Photo ${i+1}/${ph.length} stamp ho rahi hai…`;const f=await stamp(ph[i]);files.push(F('Photos/'+f.name,new Uint8Array(await f.arrayBuffer())))}}
+    const out=new File([zip(files)],B+'_survey_package.zip',{type:'application/zip'});
+    $('pkgMsg').textContent=(await shareFiles([out],B+' survey package'))+` · ${files.length} files${ok?'':' · offline: DEM nahi mila, GPS altitude use hua'}`}
+  catch(e){$('pkgMsg').textContent='Export failed: '+e.message}
+  b.disabled=false});
+$('kmzBtn').addEventListener('click',async()=>{if(!S.pts.length&&!S.cross.length&&!S.track.length){$('exMsg').textContent='Pehle data record karein.';return}
+  $('exMsg').textContent='Preparing…';await ensureDEM();
+  const f=new File([zip([{name:'doc.kml',data:enc8(kml())}])],baseName()+'.kmz',{type:'application/vnd.google-earth.kmz'});$('exMsg').textContent=await shareFiles([f],'KMZ')});
+$('bkBtn').addEventListener('click',async()=>{$('exMsg').textContent=await shareFiles([new File([JSON.stringify(S)],baseName()+'_backup.json',{type:'application/json'})],'Backup')});
+$('bkIn').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
+  try{const j=JSON.parse(await f.text());if(!Array.isArray(j.pts))throw new Error('not a Line Survey backup');S=j;S.cross=S.cross||[];S.track=S.track||[];
+    trkLenV=0;for(let i=1;i<S.track.length;i++)trkLenV+=vin(S.track[i-1].lat,S.track[i-1].lon,S.track[i].lat,S.track[i].lon).d;
+    $('proj').value=S.proj||'';save();render();$('exMsg').textContent='Backup restored: '+S.pts.length+' points, '+S.cross.length+' crossings'}
+  catch(err){$('exMsg').textContent='Restore failed: '+err.message}});
+
+/* ---------- KMZ / KML plan ---------- */
+async function unzipKml(buf){
+  const dv=new DataView(buf);let e=buf.byteLength-22;
+  while(e>=0&&dv.getUint32(e,true)!==0x06054b50)e--;if(e<0)throw new Error('KMZ (zip) nahi lagti');
+  const n=dv.getUint16(e+10,true);let o=dv.getUint32(e+16,true);const fl=[];
+  for(let i=0;i<n;i++){const nl=dv.getUint16(o+28,true),el=dv.getUint16(o+30,true),cl=dv.getUint16(o+32,true);
+    fl.push({name:new TextDecoder().decode(new Uint8Array(buf,o+46,nl)),meth:dv.getUint16(o+10,true),csz:dv.getUint32(o+20,true),lo:dv.getUint32(o+42,true)});o+=46+nl+el+cl}
+  const f=fl.find(f=>/(^|\/)doc\.kml$/i.test(f.name))||fl.find(f=>/\.kml$/i.test(f.name));if(!f)throw new Error('KMZ ke andar KML nahi mila');
+  const st=f.lo+30+dv.getUint16(f.lo+26,true)+dv.getUint16(f.lo+28,true),data=new Uint8Array(buf,st,f.csz);
+  if(f.meth===0)return new TextDecoder().decode(data);
+  if(f.meth!==8)throw new Error('Unsupported compression');
+  return await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
+}
+function parseKml(txt,fileName){
+  const d=new DOMParser().parseFromString(txt,'application/xml');if(d.getElementsByTagName('parsererror').length)throw new Error('KML parse error');
+  const cc=t=>t.trim().split(/\s+/).map(s=>s.split(',').map(Number)).filter(a=>a.length>=2&&!isNaN(a[0])&&!isNaN(a[1])).map(a=>({lon:a[0],lat:a[1]}));
+  const pts=[],lines=[];let i=0;
+  for(const pm of d.getElementsByTagNameNS('*','Placemark')){
+    const nm=pm.getElementsByTagNameNS('*','name')[0]?.textContent.trim()||'';
+    for(const pt of pm.getElementsByTagNameNS('*','Point')){const c=cc(pt.getElementsByTagNameNS('*','coordinates')[0]?.textContent||'')[0];if(c)pts.push({id:'pl'+(i++),name:nm||'P'+i,...c})}
+    for(const ls of pm.getElementsByTagNameNS('*','LineString')){const c=cc(ls.getElementsByTagNameNS('*','coordinates')[0]?.textContent||'');if(c.length>1)lines.push(c)}
+  }
+  if(!pts.length)lines.forEach((l,li)=>l.forEach((c,j)=>pts.push({id:'pl'+(i++),name:(lines.length>1?'L'+(li+1)+'-':'')+'AP'+(j+1),...c})));
+  if(!pts.length&&!lines.length)throw new Error('Isme koi point ya line nahi mili');
+  return{name:fileName,pts,lines};
+}
+$('kmzIn').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
+  try{const buf=await f.arrayBuffer(),b=new Uint8Array(buf,0,2),txt=(b[0]===0x50&&b[1]===0x4b)?await unzipKml(buf):new TextDecoder().decode(buf);
+    S.plan=parseKml(txt,f.name);save();render();updXtk();
+    const len=S.plan.lines.reduce((a,l)=>a+l.slice(1).reduce((s,p,j)=>s+vin(l[j].lat,l[j].lon,p.lat,p.lon).d,0),0);
+    $('kmzMsg').textContent=`${f.name}: ${S.plan.pts.length} points, ${S.plan.lines.length} line(s), ${fm(len)} plan length.`}
+  catch(err){$('kmzMsg').textContent='File nahi khuli: '+err.message}});
+$('planClr').addEventListener('click',()=>{S.plan=null;save();render();updXtk();$('kmzMsg').textContent='Plan removed.'});
+$('planCopy').addEventListener('click',()=>{if(!S.plan)return;let n=0;
+  for(const p of S.plan.pts){S.pts.push({id:Date.now().toString(36)+n,name:p.name,type:/^T/i.test(p.name)?'Tower':'AP',village:'',khasra:'',rem:'Planned ('+S.plan.name+')',lat:p.lat,lon:p.lon,alt:null,acc:null,n:0,t:new Date().toLocaleString()});n++}
+  save();render();$('kmzMsg').textContent=n+' plan points copied to survey list.'});
+/* cross-track offset & chainage of live position against the plan line */
+function updXtk(){
+  const el=$('xtk');if(!S.plan||!S.plan.lines.length||!fix){el.textContent='';return}
+  const f=kf||fix,k=Math.cos(f.lat*R)*6371000*R,kk=6371000*R;let best=null;
+  S.plan.lines.forEach(l=>{let ch=0;for(let j=1;j<l.length;j++){
+    const ax=(l[j-1].lon-f.lon)*k,ay=(l[j-1].lat-f.lat)*kk,bx=(l[j].lon-f.lon)*k,by=(l[j].lat-f.lat)*kk,dx=bx-ax,dy=by-ay,L2=dx*dx+dy*dy;
+    const t=L2?Math.max(0,Math.min(1,-(ax*dx+ay*dy)/L2)):0,px=ax+t*dx,py=ay+t*dy,d=Math.hypot(px,py),sl=Math.sqrt(L2);
+    if(!best||d<best.d)best={d,side:dx*(-ay)-dy*(-ax),ch:ch+t*sl};ch+=sl}});
+  el.textContent=`Plan se offset: ${best.d.toFixed(1)} m ${best.d<0.05?'':best.side>0?'LEFT':'RIGHT'} · plan chainage ${fm(best.ch)}`;
+}
+
+/* ---------- shared file output ---------- */
+async function shareFiles(files,title){
+  try{if(navigator.canShare&&navigator.canShare({files})){await navigator.share({files,title});return 'Shared'}}catch(e){if(e.name==='AbortError')return ''}
+  for(const f of files){const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;document.body.appendChild(a);a.click();a.remove()}
+  return 'Downloaded (Files → Downloads)';
+}
+
+/* ---------- media ---------- */
+let idb=null,M=[],mptInit=false,cur=null;const urls=new Map();
+const openDB=()=>new Promise(res=>{try{const r=indexedDB.open('lineSurveyMedia',1);r.onupgradeneeded=()=>r.result.createObjectStore('m',{keyPath:'id'});r.onsuccess=()=>res(r.result);r.onerror=()=>res(null)}catch(e){res(null)}});
+const store=mode=>idb.transaction('m',mode).objectStore('m');
+const dbAll=()=>new Promise(r=>{try{const q=store('readonly').getAll();q.onsuccess=()=>r(q.result||[]);q.onerror=()=>r([])}catch(e){r([])}});
+const dbPut=m=>new Promise((r,j)=>{const q=store('readwrite').put(m);q.onsuccess=r;q.onerror=()=>j(q.error)});
+const dbDel=id=>new Promise(r=>{try{const q=store('readwrite').delete(id);q.onsuccess=r;q.onerror=r}catch(e){r()}});
+const pname=id=>S.pts.find(p=>p.id===id)?.name||'';
+function nearest(){if(!fix||!S.pts.length)return null;let b=null,bd=1e9;for(const p of S.pts){const d=vin(fix.lat,fix.lon,p.lat,p.lon).d;if(d<bd){bd=d;b=p}}return bd<=100?b:null}
+function fillMpt(){const s=$('mpt'),c=s.value;
+  s.innerHTML='<option value="auto">Nearest point within 100 m (auto)</option><option value="">None</option>'+S.pts.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');
+  s.value=mptInit?c:'auto';if(s.selectedIndex<0)s.value='auto';mptInit=true}
+function mname(m,ext){const d=new Date(m.ts),p=n=>String(n).padStart(2,'0');
+  return [(pname(m.pointId)||m.kind).replace(/[^\w\-]+/g,''),m.lat!=null?m.lat.toFixed(6):'',m.lon!=null?m.lon.toFixed(6):'',d.getFullYear()+p(d.getMonth()+1)+p(d.getDate())+'-'+p(d.getHours())+p(d.getMinutes())+p(d.getSeconds())].filter(Boolean).join('_')+'.'+ext}
+const murl=m=>{if(!urls.has(m.id))urls.set(m.id,URL.createObjectURL(m.blob));return urls.get(m.id)};
+
+async function stamp(m){
+  const bmp=await createImageBitmap(m.blob);const W=bmp.width,H=bmp.height;
+  const c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d');g.drawImage(bmp,0,0);
+  const fs=Math.max(14,Math.round(Math.min(W,H)/30)),lh=fs*1.35;
+  const lines=[[S.proj,pname(m.pointId)].filter(Boolean).join('  ·  '),
+    m.lat!=null?`Lat ${m.lat.toFixed(7)}   Lon ${m.lon.toFixed(7)}   ±${(+m.acc).toFixed(1)} m`:'Location not available',
+    m.lat!=null?'UTM '+utmTxt(m.lat,m.lon):'',
+    [m.alt!=null?'Alt '+(+m.alt).toFixed(1)+' m':'',m.heading!=null?'Facing '+Math.round(m.heading)+'°':'',m.t].filter(Boolean).join('   ·   '),
+    m.note].filter(Boolean);
+  const bh=lh*lines.length+fs*1.1;
+  g.fillStyle='rgba(0,0,0,.62)';g.fillRect(0,H-bh,W,bh);g.fillStyle='#ffe600';g.fillRect(0,H-bh,Math.round(fs*.35),bh);
+  g.fillStyle='#fff';g.font=`600 ${fs}px "Hanken Grotesk",system-ui,sans-serif`;
+  lines.forEach((t,i)=>g.fillText(t,fs*.9,H-bh+fs*.55+lh*(i+.8),W-fs*1.5));
+  const b=await new Promise(r=>c.toBlob(r,'image/jpeg',.95));
+  return new File([b],mname(m,'jpg'),{type:'image/jpeg'});
+}
+async function addFiles(files,src){
+  const sel=$('mpt').value,pt=sel==='auto'?nearest():S.pts.find(p=>p.id===sel)||null;let ok=0,bad=false;
+  for(const f of files){
+    const m={id:Date.now().toString(36)+Math.random().toString(36).slice(2,7),blob:f,kind:(f.type||'').startsWith('video')?'video':'photo',ext:((f.name||'').split('.').pop()||'bin').toLowerCase(),
+      lat:fix?.lat??null,lon:fix?.lon??null,alt:fix?.alt??null,acc:fix?.acc??null,heading,t:new Date().toLocaleString(),ts:Date.now(),pointId:pt?.id||'',note:$('mnote').value.trim(),src};
+    M.push(m);ok++;
+    if(idb){try{await dbPut(m)}catch(e){bad=true}}
+  }
+  renderMedia();
+  $('mMsg').textContent=`${ok} saved${pt?' → '+pt.name:''}. `+(fix?`Location ±${fix.acc.toFixed(1)} m.`:'Warning: GPS off tha, location blank hai — pehle Start GPS karein.')+(src==='gallery'?' (Gallery item par location abhi ki jagah ki lagi hai.)':'')+(bad||!idb?' Storage full/blocked — abhi share kar lein.':'');
+}
+['inPhoto','inVideo','inGal'].forEach(id=>{
+  $(id).addEventListener('click',()=>{if(watch===null&&'geolocation' in navigator)$('gpsBtn').click()});
+  $(id).addEventListener('change',e=>{const fl=[...e.target.files];e.target.value='';if(fl.length)addFiles(fl,id==='inGal'?'gallery':'camera')});
+});
+function renderMedia(){
+  M.sort((a,b)=>b.ts-a.ts);
+  $('mgrid').innerHTML=M.map(m=>`<button data-id="${esc(m.id)}" aria-label="${esc(m.kind+' '+pname(m.pointId))}">${m.kind==='video'?`<video src="${murl(m)}#t=0.1" muted playsinline preload="metadata"></video>`:`<img src="${murl(m)}" alt="" loading="lazy">`}<span>${esc((m.kind==='video'?'▶ ':'')+(pname(m.pointId)||'—'))}</span></button>`).join('');
+  const ph=M.filter(m=>m.kind==='photo').length;$('mCount').textContent=M.length?`${ph} photos · ${M.length-ph} videos`:'';
+}
+$('mgrid').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;cur=M.find(m=>m.id===b.dataset.id);if(!cur)return;
+  $('vmedia').innerHTML=cur.kind==='video'?`<video src="${murl(cur)}" controls playsinline></video>`:`<img src="${murl(cur)}" alt="">`;
+  $('vinfo').innerHTML=`<b>${esc(pname(cur.pointId)||'No point')}</b> · ${esc(cur.t)}<br>`+(cur.lat!=null?`${cur.lat.toFixed(7)}, ${cur.lon.toFixed(7)} · ±${(+cur.acc).toFixed(1)} m<br>UTM ${utmTxt(cur.lat,cur.lon)}<br>`:'Location not recorded<br>')+
+    [cur.alt!=null?'Alt '+(+cur.alt).toFixed(1)+' m':'',cur.heading!=null?'Facing '+Math.round(cur.heading)+'°':'',cur.note?esc(cur.note):''].filter(Boolean).join(' · ');
+  $('vStamp').hidden=cur.kind!=='photo';$('vDel').textContent='Delete';$('viewer').hidden=false;$('vClose').focus()});
+$('vClose').addEventListener('click',()=>{$('viewer').hidden=true;$('vmedia').innerHTML=''});
+$('vStamp').addEventListener('click',async()=>{$('vStamp').disabled=true;try{$('mMsg').textContent=await shareFiles([await stamp(cur)],'Stamped photo')}catch(e){$('mMsg').textContent='Stamp failed: '+e.message}$('vStamp').disabled=false});
+$('vOrig').addEventListener('click',async()=>{const f=new File([cur.blob],mname(cur,cur.ext),{type:cur.blob.type});$('mMsg').textContent=await shareFiles([f],'Survey media')});
+$('vDel').addEventListener('click',async()=>{if($('vDel').textContent==='Delete'){$('vDel').textContent='Sure?';return}
+  await dbDel(cur.id);URL.revokeObjectURL(urls.get(cur.id));urls.delete(cur.id);M=M.filter(m=>m!==cur);$('vClose').click();renderMedia()});
+$('shareAll').addEventListener('click',async()=>{const ph=M.filter(m=>m.kind==='photo');if(!ph.length){$('mMsg').textContent='Koi photo nahi hai.';return}
+  $('shareAll').disabled=true;$('mMsg').textContent='Stamping '+ph.length+' photos…';
+  try{const fs=[];for(const m of ph)fs.push(await stamp(m));$('mMsg').textContent=await shareFiles(fs,S.proj+' photos')}catch(e){$('mMsg').textContent='Failed: '+e.message}
+  $('shareAll').disabled=false});
+openDB().then(async d=>{idb=d;if(d){M=await dbAll();renderMedia()}});
+
+/* ---------- terrain profile ---------- */
+async function demFetch(cs){const out=[];
+  for(let i=0;i<cs.length;i+=100){const c=cs.slice(i,i+100);
+    const r=await fetch('https://api.open-meteo.com/v1/elevation?latitude='+c.map(p=>p.lat.toFixed(6)).join(',')+'&longitude='+c.map(p=>p.lon.toFixed(6)).join(','));
+    if(!r.ok)throw new Error('HTTP '+r.status);const j=await r.json();out.push(...j.elevation)}
+  return out}
+const profKey=()=>S.pts.map(p=>p.lat.toFixed(6)+','+p.lon.toFixed(6)).join(';');
+async function buildProfile(){
+  const {rows,total}=calc(),step=Math.max(10,total/400),sm=[];
+  rows.forEach((o,i)=>{if(i===0){sm.push({ch:0,lat:o.p.lat,lon:o.p.lon,pi:0});return}
+    const a=rows[i-1],n=Math.max(1,Math.ceil(o.span/step));
+    for(let k=1;k<=n;k++){const f=k/n;sm.push({ch:a.ch+o.span*f,lat:a.p.lat+(o.p.lat-a.p.lat)*f,lon:a.p.lon+(o.p.lon-a.p.lon)*f,pi:k===n?i:-1})}});
+  const el=await demFetch(sm);
+  sm.forEach((s,i)=>{s.z=el[i];if(s.pi>=0)S.pts[s.pi].dem=el[i]});
+  S.prof=sm.map(s=>({ch:+s.ch.toFixed(2),lat:+s.lat.toFixed(7),lon:+s.lon.toFixed(7),z:s.z,pt:s.pi>=0?S.pts[s.pi].name:''}));
+  S.profKey=profKey();save();
+}
+/* fills ground RL for the profile, every crossing and the track; false if offline */
+async function ensureDEM(){
+  let ok=true;
+  try{if(S.pts.length&&(!S.prof||S.profKey!==profKey()))await buildProfile()}catch(e){ok=false}
+  try{const a=S.cross.filter(c=>c.dem==null);if(a.length){const el=await demFetch(a);a.forEach((c,i)=>c.dem=el[i])}
+    const t=S.track.filter(c=>c.dem==null).slice(0,3000);if(t.length){const el=await demFetch(t);t.forEach((c,i)=>c.dem=el[i])}}catch(e){ok=false}
+  save();return ok;
+}
+$('demBtn').addEventListener('click',async()=>{
+  if(!S.pts.length){$('demMsg').textContent='Pehle points save karein.';return}
+  $('demBtn').disabled=true;$('demMsg').textContent='Fetching elevation…';
+  S.profKey='';const ok=await ensureDEM();render();
+  $('demMsg').textContent=ok?'Done · '+(S.prof?.length||0)+' samples':'Elevation nahi mila — internet check karein';
+  $('demBtn').disabled=false});
+function drawProf(){
+  const svg=$('prof'),W=svg.clientWidth||320,H=svg.clientHeight||220,P=S.prof;svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
+  $('profCsv').disabled=!(P&&P.length);
+  if(!P||P.length<2){svg.innerHTML=`<text x="${W/2}" y="${H/2}" text-anchor="middle" fill="currentColor" opacity=".5" font-size="14">Elevation profile yahan dikhega</text>`;$('pstat').innerHTML='';return}
+  const zs=P.map(p=>p.z),gps=S.pts.filter(p=>p.alt!=null);
+  let mn=Math.min(...zs),mx=Math.max(...zs);
+  const {rows}=calc();rows.forEach(o=>{if(o.p.alt!=null){mn=Math.min(mn,o.p.alt);mx=Math.max(mx,o.p.alt)}});
+  if(mx-mn<10){mx+=5;mn-=5}
+  const L=P[P.length-1].ch||1,pl=44,pr=12,pt=22,pb=26;
+  const X=c=>pl+c/L*(W-pl-pr),Y=z=>pt+(mx-z)/(mx-mn)*(H-pt-pb);
+  const line=P.map(p=>X(p.ch).toFixed(1)+','+Y(p.z).toFixed(1)).join(' ');
+  let s=`<polygon points="${X(0)},${H-pb} ${line} ${X(L)},${H-pb}" fill="currentColor" opacity=".12"/><polyline points="${line}" fill="none" stroke="currentColor" stroke-width="2"/>`;
+  s+=`<text x="4" y="${Y(mx)+4}" font-size="11" fill="currentColor">${mx.toFixed(0)} m</text><text x="4" y="${Y(mn)+4}" font-size="11" fill="currentColor">${mn.toFixed(0)} m</text><text x="${W-pr}" y="${H-8}" font-size="11" text-anchor="end" fill="currentColor">${fm(L)}</text>`;
+  s+=P.filter(p=>p.pt).map(p=>`<line x1="${X(p.ch)}" x2="${X(p.ch)}" y1="${pt-6}" y2="${H-pb}" stroke="currentColor" stroke-dasharray="3 3" opacity=".5"/><text x="${X(p.ch)+3}" y="${pt-8}" font-size="11" font-weight="500" fill="currentColor">${esc(p.pt)}</text>`).join('');
+  s+=S.cross.map(c=>{const i=crossInfo(c);if(i.ch==null||i.ch>L)return '';return `<line x1="${X(i.ch)}" x2="${X(i.ch)}" y1="${pt}" y2="${H-pb}" stroke="#e03a2f" stroke-width="1.5"/><text x="${X(i.ch)-3}" y="${H-pb-4}" font-size="10" text-anchor="end" fill="#e03a2f">${esc(c.name||c.type)}</text>`}).join('');
+  s+=rows.filter(o=>o.p.alt!=null).map(o=>`<circle cx="${X(o.ch)}" cy="${Y(o.p.alt)}" r="4" fill="#2a7bff" stroke="#fff" stroke-width="1.5"/>`).join('');
+  svg.innerHTML=s;svg.style.color='var(--ink)';
+  let up=0,slope=0;for(let i=1;i<P.length;i++){const dz=P[i].z-P[i-1].z,dx=P[i].ch-P[i-1].ch;if(dz>0)up+=dz;if(dx>0)slope=Math.max(slope,Math.abs(dz/dx*100))}
+  $('pstat').innerHTML=`<div><span class="small">Lowest / highest</span><b>${mn.toFixed(0)}–${mx.toFixed(0)} m</b></div><div><span class="small">Total climb</span><b>${up.toFixed(0)} m</b></div><div><span class="small">Steepest slope</span><b>${slope.toFixed(1)}%</b></div>`;
+}
+const ro2=new ResizeObserver(drawProf);ro2.observe($('prof'));
+$('profCsv').addEventListener('click',async()=>{const t='Chainage_m,Latitude,Longitude,DEM_Elevation_m,Point\n'+S.prof.map(p=>[p.ch,p.lat,p.lon,p.z,p.pt].join(',')).join('\n');
+  $('demMsg').textContent=await shareFiles([new File([t],fname('csv').replace('.csv','_profile.csv'),{type:'text/csv'})],'Elevation profile')});
+
+render();
+}
+</script>
+</body>
+</html>
